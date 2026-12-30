@@ -1,7 +1,16 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { getPaymentConfig } from '../config/payment.ts';
-import { adminDb, requireAdmin, requireAuth, rateLimit, type AuthRequest } from '../middleware/auth.ts';
+import {
+  adminDb,
+  getFirebaseAdminStatus,
+  isAdminDbConfigured,
+  isFirebaseCredentialError,
+  requireAdmin,
+  requireAuth,
+  rateLimit,
+  type AuthRequest,
+} from '../middleware/auth.ts';
 import { renderEmailTemplate, renderWelcomeEmail, type EmailTemplateKey } from '../services/email/EmailTemplateService.ts';
 import { emailDispatchService } from '../services/email/EmailDispatchService.ts';
 import { otpService, type OtpPurpose } from '../services/otp/OtpService.ts';
@@ -119,6 +128,7 @@ const RBAC_MATRIX = [
 
 apiRouter.get('/health', (_req: Request, res: Response) => {
   const cfg = getPaymentConfig();
+  const fb = getFirebaseAdminStatus();
   res.json({
     ok: true,
     service: cfg.appName,
@@ -126,6 +136,13 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
     defaultProvider: 'bridgepay',
     paymentMode: cfg.bridgePay.isLiveReady ? 'LIVE' : cfg.bridgePay.env,
     liveReady: cfg.bridgePay.isLiveReady,
+    firebaseAdmin: {
+      mode: fb.mode,
+      credentialsReady: fb.credentialsReady,
+      firestoreVerified: fb.firestoreVerified,
+      projectId: fb.projectId,
+      databaseId: fb.databaseId,
+    },
     timestamp: new Date().toISOString(),
   });
 });
@@ -509,6 +526,7 @@ async function loadOrHydratePaymentLinkSession(
 ): Promise<DepositSessionRecord | undefined> {
   const existing = paymentService.findDepositSession(reference);
   if (existing) return existing;
+  if (!isAdminDbConfigured()) return undefined;
   try {
     const snap = await adminDb.collection('payment_link_sessions').doc(reference).get();
     if (!snap.exists) return undefined;
@@ -590,6 +608,9 @@ async function runSettlePaymentLinkTransaction(
   session: DepositSessionRecord,
   receipt: Record<string, unknown>,
 ): Promise<{ settledNow: boolean; sellerUid: string }> {
+  if (!isAdminDbConfigured()) {
+    throw new Error('Firebase Admin Firestore non configuré (GOOGLE_APPLICATION_CREDENTIALS manquant).');
+  }
   const token = session.linkToken || String(receipt.token || '');
   const initialSellerUid = session.sellerUid || String(receipt.sellerUid || '');
   const settleRef = adminDb.collection('payment_link_payments').doc(providerReference);
@@ -813,6 +834,13 @@ apiRouter.post('/payments/guest-checkout', rateLimit(60_000, 15, 'guest_checkout
     const cleanPhone = typeof payerPhone === 'string' ? payerPhone.trim().slice(0, 32) : '';
     if (!isCard && cleanPhone.replace(/[^\d]/g, '').length < 8) {
       res.status(400).json({ error: 'Veuillez saisir votre numéro Mobile Money pour recevoir la demande de validation.' });
+      return;
+    }
+
+    if (!isAdminDbConfigured()) {
+      res.status(503).json({
+        error: 'Service de paiement temporairement indisponible (configuration Firebase serveur requise).',
+      });
       return;
     }
 
@@ -1742,6 +1770,7 @@ let lastFirestoreHydrateAt = 0;
 let firestoreBackoffUntil = 0;
 
 async function hydratePendingLinkSessionsFromFirestore(): Promise<void> {
+  if (!isAdminDbConfigured()) return;
   const now = Date.now();
   if (now < firestoreBackoffUntil || now - lastFirestoreHydrateAt < 30_000) {
     return;
@@ -1786,8 +1815,7 @@ async function hydratePendingLinkSessionsFromFirestore(): Promise<void> {
       });
     }
   } catch (err) {
-    const msg = err instanceof Error ? err.message : '';
-    if (msg.includes('PERMISSION_DENIED') || msg.includes('insufficient permissions')) {
+    if (isFirebaseCredentialError(err)) {
       firestoreBackoffUntil = now + 5 * 60_000;
     }
   }
@@ -1797,6 +1825,7 @@ export function startPaymentLinkAutoSettlementWorker(): void {
   if (autoSettlementTimer) return;
   autoSettlementTimer = setInterval(() => {
     if (autoSettlementRunning) return;
+    if (!isAdminDbConfigured()) return;
     autoSettlementRunning = true;
     void (async () => {
       try {
@@ -1824,8 +1853,7 @@ export function startPaymentLinkAutoSettlementWorker(): void {
                 .catch(() => {});
             }
           } catch (err) {
-            const msg = err instanceof Error ? err.message : '';
-            if (msg.includes('PERMISSION_DENIED') || msg.includes('insufficient permissions')) {
+            if (isFirebaseCredentialError(err)) {
               firestoreBackoffUntil = Date.now() + 5 * 60_000;
               break;
             }

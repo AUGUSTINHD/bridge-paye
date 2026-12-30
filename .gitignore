@@ -10,3 +10,4 @@ coverage/
 service-account*.json
 firebase-adminsdk*.json
 secrets/
+public/assets/aistudio/

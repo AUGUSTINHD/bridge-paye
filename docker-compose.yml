@@ -13,5 +13,6 @@ services:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./bridge-data:/app/.data
-      # Décommentez la ligne suivante si vous utilisez un fichier de clé Firebase Admin :
-      # - ./secrets/firebase-adminsdk.json:/app/secrets/firebase-adminsdk.json:ro
+      # Placez votre clé JSON dans ./secrets/firebase-adminsdk.json sur le VPS
+      # et définissez GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-adminsdk.json dans .env
+      - ./secrets:/app/secrets:ro

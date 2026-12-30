@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { adminDb } from '../../middleware/auth.ts';
+import { adminDb, isAdminDbConfigured } from '../../middleware/auth.ts';
 
 export interface TelegramLinkRecord {
   uid: string;
@@ -230,7 +230,7 @@ class TelegramDirectoryStore {
   }
 
   private getDbEnabled(): boolean {
-    return this.persistenceEnabled;
+    return this.persistenceEnabled && isAdminDbConfigured();
   }
 
   /**

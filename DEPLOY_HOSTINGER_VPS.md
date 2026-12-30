@@ -78,11 +78,30 @@ GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-adminsdk.json
 
 *(Optionnel : remplissez aussi `TELEGRAM_*` et `RESEND_API_KEY` / `SMTP_*`.)*
 
-### Clé Firebase Admin (pour le crédit automatique côté serveur)
-1. Dans **Firebase Console → Paramètres du projet → Comptes de service**, générez une clé privée JSON.
-2. Enregistrez-la sur le VPS dans `/opt/bridge/secrets/firebase-adminsdk.json` (`chmod 600 /opt/bridge/secrets/firebase-adminsdk.json`).
-3. Dans `docker-compose.yml`, décommentez la ligne du volume `./secrets/firebase-adminsdk.json:...`.
-4. Dans **Firebase Console → Authentication → Settings → Authorized domains**, ajoutez `bridge-paye.com`.
+### Clé Firebase Admin (pour corriger `NO_ADC_FOUND` et activer Firestore côté serveur)
+1. Dans **Firebase Console → Paramètres du projet → Comptes de service** (*Service accounts*), cliquez sur **Générer une nouvelle clé privée** (*Generate new private key*).
+   *(Note : si le bouton est désactivé parce que votre projet est encore sur le niveau Starter Tier AI Studio, effectuez d’abord la mise à niveau dans Google Cloud Console : `https://console.cloud.google.com/welcome`.)*
+2. Vérifiez que ce compte de service possède bien le rôle IAM **`roles/datastore.user`** dans Google Cloud IAM (pour lire/écrire Firestore).
+3. Enregistrez la clé JSON sur le VPS dans `/opt/bridge/secrets/firebase-adminsdk.json` :
+   - **Avec Docker** (le conteneur tourne sous l’utilisateur `node`, UID `1000`) :
+     ```bash
+     mkdir -p /opt/bridge/secrets
+     chmod 700 /opt/bridge/secrets
+     chown 1000:1000 /opt/bridge/secrets/firebase-adminsdk.json
+     chmod 400 /opt/bridge/secrets/firebase-adminsdk.json
+     ```
+     Et dans `.env` : `GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-adminsdk.json`
+   - **Avec PM2 (sans Docker)** :
+     ```bash
+     chmod 600 /opt/bridge/secrets/firebase-adminsdk.json
+     ```
+     Et dans `.env` : `GOOGLE_APPLICATION_CREDENTIALS=/opt/bridge/secrets/firebase-adminsdk.json`
+4. Dans **Firebase Console → Authentication → Settings → Authorized domains**, ajoutez `bridge-paye.com` et `www.bridge-paye.com`.
+5. Vérifiez que la connexion réelle est active :
+   ```bash
+   curl -s http://127.0.0.1:3000/api/health
+   ```
+   Vérifiez que `"mode":"SERVICE_ACCOUNT_FILE"`, `"credentialsReady":true` et `"firestoreVerified":true` apparaissent.
 
 ---
 

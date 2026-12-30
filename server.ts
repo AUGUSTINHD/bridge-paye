@@ -10,6 +10,7 @@ import {
   startPaymentLinkAutoSettlementWorker,
   type RawBodyRequest,
 } from './server/routes/api.ts';
+import { verifyFirebaseAdminConnection } from './server/config/firebaseAdmin.ts';
 import { telegramBotService } from './server/services/telegram/TelegramBotService.ts';
 import { telegramDirectoryStore } from './server/services/telegram/TelegramDirectoryStore.ts';
 
@@ -245,7 +246,13 @@ async function startServer() {
     console.log(`BRIDGE server listening on http://0.0.0.0:${PORT} (${isProd ? 'production' : 'development'})`);
     // Hydrate durable Telegram links from Firestore on boot (never resets existing links)
     setTimeout(() => {
-      void telegramDirectoryStore.hydrateLinksFromDb().catch(() => {});
+      void verifyFirebaseAdminConnection()
+        .then((probe) => {
+          if (probe.ok) {
+            void telegramDirectoryStore.hydrateLinksFromDb().catch(() => {});
+          }
+        })
+        .catch(() => {});
       void telegramBotService.ensureCallbackQueriesEnabled().catch(() => {});
       startPaymentLinkAutoSettlementWorker();
     }, 2000).unref();

@@ -12,8 +12,8 @@ COPY . .
 # Build frontend SPA into /app/dist
 RUN npm run build
 
-# Ensure writable data directory owned by non-root node user
-RUN mkdir -p /app/.data && chown -R node:node /app/.data
+# Ensure writable data directory and read-only secrets mount point exist for non-root node user
+RUN mkdir -p /app/.data /app/secrets && chown -R node:node /app/.data /app/secrets
 
 USER node
 

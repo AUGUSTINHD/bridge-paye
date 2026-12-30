@@ -1,19 +1,24 @@
 import type { Request, Response, NextFunction } from 'express';
-import { initializeApp, getApps, getApp } from 'firebase-admin/app';
-import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
-import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
+import type { DecodedIdToken } from 'firebase-admin/auth';
+import {
+  adminApp,
+  adminAuth,
+  adminDb,
+  getFirebaseAdminStatus,
+  isAdminDbConfigured,
+  isFirebaseCredentialError,
+  verifyFirebaseAdminConnection,
+} from '../config/firebaseAdmin.ts';
 
-const adminApp = getApps().length
-  ? getApp()
-  : initializeApp({
-      projectId: firebaseConfig.projectId,
-    });
-
-export const adminAuth = getAuth(adminApp);
-export const adminDb = firebaseConfig.firestoreDatabaseId
-  ? getFirestore(adminApp, firebaseConfig.firestoreDatabaseId)
-  : getFirestore(adminApp);
+export {
+  adminApp,
+  adminAuth,
+  adminDb,
+  getFirebaseAdminStatus,
+  isAdminDbConfigured,
+  isFirebaseCredentialError,
+  verifyFirebaseAdminConnection,
+};
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
