@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: bridge-paye
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npx tsx server.ts
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_URL
+        value: https://bridge-paye.com
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://bridge-paye.com,https://www.bridge-paye.com
+      - key: BRIDGE_PAY_ENV
+        value: LIVE
+      - key: BRIDGE_PAY_API_KEY
+        sync: false
+      - key: BRIDGE_PAY_WEBHOOK_SECRET
+        sync: false
+      - key: BRIDGE_PAY_PROXY_URL
+        sync: false

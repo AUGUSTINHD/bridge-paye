@@ -1,0 +1,17 @@
+services:
+  bridge:
+    build: .
+    container_name: bridge-app
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+    ports:
+      # Exposed on localhost only — Nginx terminates HTTPS on ports 80/443
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./bridge-data:/app/.data
+      # Décommentez la ligne suivante si vous utilisez un fichier de clé Firebase Admin :
+      # - ./secrets/firebase-adminsdk.json:/app/secrets/firebase-adminsdk.json:ro

@@ -1,0 +1,8 @@
+{
+  "name": "BRIDGE",
+  "description": "Facilitez vos transferts d’argent en Afrique. Plateforme fintech panafricaine de transferts, paiements, portefeuille multi-devises, liens de paiement QR et gestion financière.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,569 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated BRIGE user account profile and verification state",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firstName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "lastName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "country": { "type": "string", "maxLength": 8 },
+        "city": { "type": "string", "maxLength": 80 },
+        "birthDate": { "type": "string", "maxLength": 20 },
+        "referralCode": { "type": "string", "maxLength": 32 },
+        "kycStatus": { "type": "string", "enum": ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED", "MORE_INFO"] },
+        "kycLevel": { "type": "integer" },
+        "accountStatus": { "type": "string", "enum": ["ACTIVE", "SUSPENDED", "BLOCKED"] },
+        "twoFactorEnabled": { "type": "boolean" },
+        "riskScore": { "type": "number" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "emailVerified": { "type": "boolean" },
+        "phoneVerified": { "type": "boolean" },
+        "payCode": { "type": "string", "maxLength": 32 },
+        "withdrawalsDisabled": { "type": "boolean" },
+        "balanceFrozen": { "type": "boolean" },
+        "customDepositFeePercent": { "type": "number" },
+        "customWithdrawalFeePercent": { "type": "number" },
+        "adminCommissionPercent": { "type": "number" },
+        "unverifiedWithdrawalsCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "firstName", "lastName", "email", "country", "kycStatus", "kycLevel", "accountStatus", "twoFactorEnabled", "riskScore", "createdAt", "updatedAt"]
+    },
+    "PublicPayProfile": {
+      "title": "PublicPayProfile",
+      "description": "Sanitized P2P & QR Code routing profile without raw PII",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "payCode": { "type": "string", "maxLength": 32 },
+        "emailHash": { "type": "string", "maxLength": 64 },
+        "phoneHash": { "type": "string", "maxLength": 64 },
+        "country": { "type": "string", "maxLength": 8 },
+        "primaryCurrency": { "type": "string", "maxLength": 8 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "payCode", "emailHash", "country", "primaryCurrency", "updatedAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "User multi-currency balance summary synchronized with double-entry ledger",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "primaryCurrency": { "type": "string", "maxLength": 8 },
+        "availableBalance": { "type": "number" },
+        "pendingBalance": { "type": "number" },
+        "blockedBalance": { "type": "number" },
+        "totalSent": { "type": "number" },
+        "totalReceived": { "type": "number" },
+        "totalDeposited": { "type": "number" },
+        "totalWithdrawn": { "type": "number" },
+        "totalFees": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "primaryCurrency", "availableBalance", "pendingBalance", "blockedBalance", "totalSent", "totalReceived", "totalDeposited", "totalWithdrawn", "totalFees", "createdAt", "updatedAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Immutable double-entry accounting ledger movement",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "reference": { "type": "string", "maxLength": 64 },
+        "entryType": { "type": "string", "enum": ["DEBIT", "CREDIT"] },
+        "accountBucket": { "type": "string", "enum": ["AVAILABLE", "PENDING", "BLOCKED", "FEES"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "description": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "transactionId", "reference", "entryType", "accountBucket", "amount", "currency", "balanceBefore", "balanceAfter", "description", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Financial transaction record for deposits, transfers, withdrawals, links, and debt payments",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reference": { "type": "string", "maxLength": 64 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["DEPOSIT", "TRANSFER", "WITHDRAWAL", "PAYMENT_LINK", "DEBT_REPAYMENT", "REFUND"] },
+        "amount": { "type": "number" },
+        "fee": { "type": "number" },
+        "netAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "targetAmount": { "type": "number" },
+        "targetCurrency": { "type": "string", "maxLength": 8 },
+        "exchangeRate": { "type": "number" },
+        "senderName": { "type": "string", "maxLength": 120 },
+        "recipientName": { "type": "string", "maxLength": 120 },
+        "countryFrom": { "type": "string", "maxLength": 8 },
+        "countryTo": { "type": "string", "maxLength": 8 },
+        "method": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "FAILED", "BLOCKED", "REFUNDED"] },
+        "riskScore": { "type": "number" },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "relatedUserId": { "type": "string", "maxLength": 128 },
+        "debtDeducted": { "type": "number" },
+        "providerFee": { "type": "number" },
+        "adminFeeRecipientId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "reference", "userId", "type", "amount", "fee", "netAmount", "currency", "senderName", "recipientName", "method", "status", "riskScore", "idempotencyKey", "createdAt", "updatedAt"]
+    },
+    "Beneficiary": {
+      "title": "Beneficiary",
+      "description": "Saved recipient account for cross-border transfers and withdrawals",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "firstName": { "type": "string", "maxLength": 80 },
+        "lastName": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "country": { "type": "string", "maxLength": 8 },
+        "currency": { "type": "string", "maxLength": 8 },
+        "receptionAccount": { "type": "string", "maxLength": 120 },
+        "channel": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "firstName", "lastName", "phone", "country", "currency", "receptionAccount", "channel", "createdAt"]
+    },
+    "PaymentLink": {
+      "title": "PaymentLink",
+      "description": "Merchant payment link with QR code and analytics counters",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sellerName": { "type": "string", "maxLength": 120 },
+        "token": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reference": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "country": { "type": "string", "maxLength": 8 },
+        "quantity": { "type": "integer" },
+        "amountMode": { "type": "string", "enum": ["FIXED", "FLEXIBLE"] },
+        "feePaidBy": { "type": "string", "enum": ["CLIENT", "MERCHANT"] },
+        "feePercent": { "type": "number" },
+        "usageType": { "type": "string", "enum": ["SINGLE", "MULTIPLE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRED", "COMPLETED", "DISABLED"] },
+        "clientEmail": { "type": "string", "maxLength": 160 },
+        "clientPhone": { "type": "string", "maxLength": 32 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "visits": { "type": "integer" },
+        "clicks": { "type": "integer" },
+        "paymentsCount": { "type": "integer" },
+        "successfulPayments": { "type": "integer" },
+        "failedPayments": { "type": "integer" },
+        "pendingPayments": { "type": "integer" },
+        "totalCollected": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "sellerName", "token", "reference", "title", "amount", "currency", "quantity", "amountMode", "usageType", "status", "visits", "clicks", "paymentsCount", "successfulPayments", "failedPayments", "pendingPayments", "totalCollected", "createdAt", "updatedAt"]
+    },
+    "PublicPaymentLink": {
+      "title": "PublicPaymentLink",
+      "description": "Sanitized public payment link projection without seller PII",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkId": { "type": "string", "maxLength": 128 },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "sellerName": { "type": "string", "maxLength": 120 },
+        "title": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "country": { "type": "string", "maxLength": 8 },
+        "quantity": { "type": "integer" },
+        "amountMode": { "type": "string", "enum": ["FIXED", "FLEXIBLE"] },
+        "feePaidBy": { "type": "string", "enum": ["CLIENT", "MERCHANT"] },
+        "feePercent": { "type": "number" },
+        "usageType": { "type": "string", "enum": ["SINGLE", "MULTIPLE"] },
+        "status": { "type": "string", "enum": ["ACTIVE", "EXPIRED", "COMPLETED", "DISABLED"] },
+        "expiresAt": { "type": "string", "maxLength": 40 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["token", "linkId", "sellerId", "sellerName", "title", "amount", "currency", "quantity", "amountMode", "usageType", "status", "createdAt"]
+    },
+    "PaymentLinkPayment": {
+      "title": "PaymentLinkPayment",
+      "description": "Payment record executed on a BRIGE payment link",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "linkId": { "type": "string", "maxLength": 128 },
+        "token": { "type": "string", "maxLength": 64 },
+        "sellerId": { "type": "string", "maxLength": 128 },
+        "payerName": { "type": "string", "maxLength": 120 },
+        "payerEmail": { "type": "string", "maxLength": 160 },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "method": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["PENDING", "COMPLETED", "FAILED"] },
+        "reference": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "linkId", "token", "sellerId", "payerName", "amount", "currency", "method", "status", "reference", "createdAt"]
+    },
+    "Debt": {
+      "title": "Debt",
+      "description": "User financial obligation managed by administration and repayable by user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "reference": { "type": "string", "maxLength": 64 },
+        "initialAmount": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "remainingAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "reason": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 500 },
+        "dueDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["PENDING", "PARTIAL", "PAID", "CANCELLED", "DISPUTED", "OVERDUE"] },
+        "attachmentName": { "type": "string", "maxLength": 160 },
+        "createdByAdminId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "reference", "initialAmount", "paidAmount", "remainingAmount", "currency", "reason", "dueDate", "status", "createdAt", "updatedAt"]
+    },
+    "DebtPayment": {
+      "title": "DebtPayment",
+      "description": "Partial or full repayment made against a debt",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "debtId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "reference": { "type": "string", "maxLength": 64 },
+        "note": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "debtId", "userId", "amount", "currency", "reference", "createdAt"]
+    },
+    "KycSubmission": {
+      "title": "KycSubmission",
+      "description": "Identity verification submission for user compliance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "documentType": { "type": "string", "enum": ["CNI", "PASSPORT", "PERMIT"] },
+        "documentNumber": { "type": "string", "maxLength": 64 },
+        "country": { "type": "string", "maxLength": 8 },
+        "selfieAttached": { "type": "boolean" },
+        "hasFrontPhoto": { "type": "boolean" },
+        "hasBackPhoto": { "type": "boolean" },
+        "hasSelfiePhoto": { "type": "boolean" },
+        "documentFrontName": { "type": "string", "maxLength": 120 },
+        "documentBackName": { "type": "string", "maxLength": 120 },
+        "selfieName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["UNVERIFIED", "PENDING", "VERIFIED", "REJECTED", "MORE_INFO"] },
+        "reviewNotes": { "type": "string", "maxLength": 500 },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "documentType", "documentNumber", "country", "selfieAttached", "status", "createdAt", "updatedAt"]
+    },
+    "KycPhoto": {
+      "title": "KycPhoto",
+      "description": "Compressed identity document or selfie image stored under a KYC submission",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "enum": ["front", "back", "selfie"] },
+        "submissionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "maxLength": 80 },
+        "mimeType": { "type": "string", "enum": ["image/jpeg", "image/png", "image/webp"] },
+        "dataUrl": { "type": "string", "maxLength": 240000 },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "submissionId", "userId", "label", "mimeType", "dataUrl", "sizeBytes", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Categorized notification message for a user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "category": { "type": "string", "enum": ["TRANSACTION", "SECURITY", "PAYMENT", "DEBT", "KYC", "SYSTEM"] },
+        "title": { "type": "string", "maxLength": 140 },
+        "message": { "type": "string", "maxLength": 400 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "category", "title", "message", "read", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support ticket and admin resolution state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "maxLength": 64 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "attachmentName": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"] },
+        "adminReply": { "type": "string", "maxLength": 2000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "category", "subject", "message", "status", "createdAt", "updatedAt"]
+    },
+    "UserSession": {
+      "title": "UserSession",
+      "description": "Tracked user device session and login history",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "deviceName": { "type": "string", "maxLength": 120 },
+        "browser": { "type": "string", "maxLength": 80 },
+        "ipAddress": { "type": "string", "maxLength": 64 },
+        "country": { "type": "string", "maxLength": 64 },
+        "active": { "type": "boolean" },
+        "lastActiveAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "deviceName", "browser", "active", "lastActiveAt", "createdAt"]
+    },
+    "Country": {
+      "title": "Country",
+      "description": "Supported African country, currency, and transfer limit configuration",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 8, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 80 },
+        "currencyCode": { "type": "string", "maxLength": 8 },
+        "currencyName": { "type": "string", "maxLength": 64 },
+        "dialCode": { "type": "string", "maxLength": 12 },
+        "active": { "type": "boolean" },
+        "minTransfer": { "type": "number" },
+        "maxTransfer": { "type": "number" },
+        "dailyLimit": { "type": "number" },
+        "monthlyLimit": { "type": "number" }
+      },
+      "required": ["code", "name", "currencyCode", "currencyName", "dialCode", "active", "minTransfer", "maxTransfer", "dailyLimit", "monthlyLimit"]
+    },
+    "Corridor": {
+      "title": "Corridor",
+      "description": "Cross-border transfer corridor with exchange rate and fee rules",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fromCountry": { "type": "string", "maxLength": 8 },
+        "toCountry": { "type": "string", "maxLength": 8 },
+        "fromCurrency": { "type": "string", "maxLength": 8 },
+        "toCurrency": { "type": "string", "maxLength": 8 },
+        "exchangeRate": { "type": "number" },
+        "fixedFee": { "type": "number" },
+        "percentFee": { "type": "number" },
+        "minFee": { "type": "number" },
+        "maxFee": { "type": "number" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fromCountry", "toCountry", "fromCurrency", "toCurrency", "exchangeRate", "fixedFee", "percentFee", "minFee", "maxFee", "active", "updatedAt"]
+    },
+    "RiskAlert": {
+      "title": "RiskAlert",
+      "description": "Automated fraud and risk monitoring alert",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "severity": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "ruleTriggered": { "type": "string", "maxLength": 140 },
+        "details": { "type": "string", "maxLength": 400 },
+        "riskScore": { "type": "number" },
+        "status": { "type": "string", "enum": ["OPEN", "INVESTIGATING", "RESOLVED", "DISMISSED"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "severity", "ruleTriggered", "details", "riskScore", "status", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable security and administrative audit trail",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "actorRole": { "type": "string", "maxLength": 64 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "ipAddress": { "type": "string", "maxLength": 64 },
+        "device": { "type": "string", "maxLength": 120 },
+        "oldValue": { "type": "string", "maxLength": 500 },
+        "newValue": { "type": "string", "maxLength": 500 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorEmail", "actorRole", "action", "targetType", "targetId", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "AdminMember",
+      "description": "Administrator RBAC role assignment",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["SUPER_ADMIN", "FINANCE", "KYC", "SUPPORT", "RISK_SECURITY", "ANALYST"] },
+        "active": { "type": "boolean" },
+        "feeSharePercent": { "type": "number" },
+        "customDepositFeePercent": { "type": "number" },
+        "customWithdrawalFeePercent": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "name", "role", "active", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global platform configuration and risk thresholds",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "maintenanceMode": { "type": "boolean" },
+        "defaultOtpProvider": { "type": "string", "maxLength": 64 },
+        "defaultPaymentProvider": { "type": "string", "maxLength": 64 },
+        "autoApproveLowRiskWithdrawalLimit": { "type": "number" },
+        "withdrawalsGloballyBlocked": { "type": "boolean" },
+        "globalWithdrawalBlockedMessage": { "type": "string", "maxLength": 240 },
+        "depositProviderFeePercent": { "type": "number" },
+        "globalDepositFeePercent": { "type": "number" },
+        "globalTransferFeePercent": { "type": "number" },
+        "globalWithdrawalFeePercent": { "type": "number" },
+        "globalPaymentLinkFeePercent": { "type": "number" },
+        "adminTreasuryUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "maintenanceMode", "defaultOtpProvider", "defaultPaymentProvider", "autoApproveLowRiskWithdrawalLimit", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profiles indexed by Firebase UID"
+    },
+    "/public_pay_profiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicPayProfile" },
+      "description": "Sanitized P2P & QR payment directory indexed by Firebase UID"
+    },
+    "/wallets/{userId}": {
+      "schema": { "$ref": "#/entities/Wallet" },
+      "description": "User wallet balance summaries indexed by Firebase UID"
+    },
+    "/ledger_entries/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Immutable double-entry ledger entries"
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "User financial transactions"
+    },
+    "/beneficiaries/{beneficiaryId}": {
+      "schema": { "$ref": "#/entities/Beneficiary" },
+      "description": "User saved beneficiaries"
+    },
+    "/payment_links/{linkId}": {
+      "schema": { "$ref": "#/entities/PaymentLink" },
+      "description": "Merchant payment links with analytics"
+    },
+    "/public_payment_links/{token}": {
+      "schema": { "$ref": "#/entities/PublicPaymentLink" },
+      "description": "Publicly accessible payment link details keyed by secure token"
+    },
+    "/payment_link_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/PaymentLinkPayment" },
+      "description": "Payments recorded against payment links"
+    },
+    "/debts/{debtId}": {
+      "schema": { "$ref": "#/entities/Debt" },
+      "description": "User debt obligations"
+    },
+    "/debt_payments/{paymentId}": {
+      "schema": { "$ref": "#/entities/DebtPayment" },
+      "description": "Debt repayment history records"
+    },
+    "/kyc_submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/KycSubmission" },
+      "description": "Private KYC verification submissions"
+    },
+    "/kyc_submissions/{submissionId}/photos/{photoId}": {
+      "schema": { "$ref": "#/entities/KycPhoto" },
+      "description": "Private compressed ID document and selfie photos attached to a KYC submission"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/Notification" },
+      "description": "User notification inbox"
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "User support tickets"
+    },
+    "/user_sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/UserSession" },
+      "description": "User device sessions and login history"
+    },
+    "/countries/{countryCode}": {
+      "schema": { "$ref": "#/entities/Country" },
+      "description": "Supported African countries and limits"
+    },
+    "/corridors/{corridorId}": {
+      "schema": { "$ref": "#/entities/Corridor" },
+      "description": "Cross-border transfer corridors and fees"
+    },
+    "/risk_alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/RiskAlert" },
+      "description": "Security and fraud monitoring alerts"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable administrative and security audit logs"
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMember" },
+      "description": "Administrator RBAC role assignments"
+    },
+    "/system_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Platform configuration settings"
+    }
+  }
+}

@@ -1,0 +1,975 @@
+import crypto from 'node:crypto';
+import { getPaymentConfig, type BridgePayConfig } from '../../config/payment.ts';
+import {
+  ProviderGatewayError,
+  sanitizeBridgeErrorMessage,
+  type PaymentInitRequest,
+  type PaymentInitResponse,
+  type PaymentProviderInterface,
+  type PaymentVerifyResponse,
+  type PayoutRequest,
+  type PayoutResponse,
+} from './PaymentProviderInterface.ts';
+import { paymentHttpRequest } from './proxyFetch.ts';
+
+const WEBHOOK_TOLERANCE_SECONDS = 300;
+
+function extractSafeErrorMessage(rawText: string): string {
+  if (!rawText) return '';
+  const clean = (s: string) => s.replace(/[\r\n\t]+/g, ' ').trim();
+  try {
+    const parsed = JSON.parse(rawText) as Record<string, unknown>;
+    const parts: string[] = [];
+
+    const errObj =
+      typeof parsed.error === 'object' && parsed.error !== null
+        ? (parsed.error as Record<string, unknown>)
+        : null;
+    if (errObj) {
+      if (typeof errObj.code === 'string' && errObj.code.trim()) {
+        parts.push(`[${clean(errObj.code)}]`);
+      }
+      if (typeof errObj.message === 'string' && errObj.message.trim()) {
+        parts.push(clean(errObj.message));
+      }
+      if (errObj.details && typeof errObj.details === 'object') {
+        const detailEntries = Object.entries(errObj.details as Record<string, unknown>)
+          .slice(0, 5)
+          .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
+        if (detailEntries.length > 0) parts.push(clean(detailEntries.join(' ; ')));
+      }
+    }
+
+    if (parts.length === 0) {
+      for (const key of ['detail', 'message', 'error', 'description']) {
+        const val = parsed[key];
+        if (typeof val === 'string' && val.trim()) {
+          parts.push(clean(val));
+          break;
+        }
+        if (Array.isArray(val) && val.length > 0) {
+          parts.push(clean(val.map(String).join(', ')));
+          break;
+        }
+      }
+    }
+
+    if (parts.length === 0 && parsed.data && typeof parsed.data === 'object') {
+      const dataMsg = (parsed.data as Record<string, unknown>).message;
+      if (typeof dataMsg === 'string' && dataMsg.trim()) {
+        parts.push(clean(dataMsg));
+      }
+    }
+
+    if (parts.length === 0 && parsed.errors && typeof parsed.errors === 'object') {
+      const errEntries = Object.entries(parsed.errors as Record<string, unknown>)
+        .slice(0, 5)
+        .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
+      if (errEntries.length > 0) parts.push(clean(errEntries.join(' ; ')));
+    }
+
+    // Handle flat Django REST Framework validation error maps: { field: ["msg"] }
+    if (parts.length === 0) {
+      const fieldErrors: string[] = [];
+      for (const [k, v] of Object.entries(parsed)) {
+        if (['success', 'code', 'status'].includes(k)) continue;
+        if (Array.isArray(v) && v.length > 0) {
+          fieldErrors.push(`${k}: ${v.map(String).join(', ')}`);
+        } else if (typeof v === 'string' && v.trim()) {
+          fieldErrors.push(`${k}: ${v}`);
+        }
+      }
+      if (fieldErrors.length > 0) {
+        parts.push(clean(fieldErrors.slice(0, 5).join(' ; ')));
+      }
+    }
+
+    return parts.join(' ').slice(0, 260);
+  } catch {
+    return '';
+  }
+}
+
+function splitCustomerName(fullName: string): { firstName: string; lastName: string } {
+  const parts = (fullName || 'Client BRIDGE').trim().split(/\s+/).filter(Boolean);
+  if (parts.length <= 1) {
+    return { firstName: (parts[0] || 'Client').slice(0, 60), lastName: 'BRIDGE' };
+  }
+  return {
+    firstName: parts[0].slice(0, 60),
+    lastName: parts.slice(1).join(' ').slice(0, 60),
+  };
+}
+
+function normalizePhone(rawPhone?: string): string | undefined {
+  if (!rawPhone) return undefined;
+  let digits = rawPhone.replace(/[^\d]/g, '');
+  if (!digits) return undefined;
+  if (digits.startsWith('00') && digits.length > 4) {
+    digits = digits.slice(2);
+  }
+  if (digits.length === 9 && digits.startsWith('6')) {
+    return `+237${digits}`;
+  }
+  return `+${digits}`;
+}
+
+export function inferBridgePayCountry(phone?: string, fallback = 'CM'): string {
+  const normalized = (phone || '').replace(/[^\d]/g, '');
+  const prefixes: Array<[string, string]> = [
+    ['237', 'CM'],
+    ['225', 'CI'],
+    ['221', 'SN'],
+    ['229', 'BJ'],
+    ['228', 'TG'],
+    ['226', 'BF'],
+    ['223', 'ML'],
+    ['227', 'NE'],
+    ['241', 'GA'],
+    ['242', 'CG'],
+    ['243', 'CD'],
+    ['233', 'GH'],
+    ['234', 'NG'],
+  ];
+  for (const [prefix, iso] of prefixes) {
+    if (normalized.startsWith(prefix)) return iso;
+  }
+  return (fallback || 'CM').toUpperCase().slice(0, 2);
+}
+
+export function mapBridgePayNetwork(method: string, country: string): string | undefined {
+  const norm = (method || '').toUpperCase();
+  const iso = (country || 'CM').toLowerCase();
+  if (norm.includes('ORANGE') || norm === 'OM' || norm === 'OM_CM') {
+    return `orange_${iso}`;
+  }
+  if (norm.includes('MTN') || norm.includes('MOMO') || norm === 'MOMO_CM') {
+    return `mtn_${iso}`;
+  }
+  if (norm.includes('MOOV')) {
+    return `moov_${iso}`;
+  }
+  if (norm.includes('WAVE')) {
+    return `wave_${iso}`;
+  }
+  if (norm.includes('CARD') || norm.includes('VISA') || norm.includes('MASTERCARD')) {
+    return 'card';
+  }
+  return undefined;
+}
+
+function pickString(objects: Array<Record<string, unknown>>, keys: string[]): string | undefined {
+  for (const obj of objects) {
+    for (const key of keys) {
+      const val = obj[key];
+      if (typeof val === 'string' && val.trim().length > 0) {
+        return val.trim();
+      }
+    }
+  }
+  return undefined;
+}
+
+function pickNumber(objects: Array<Record<string, unknown>>, keys: string[]): number | undefined {
+  for (const obj of objects) {
+    for (const key of keys) {
+      const val = obj[key];
+      if (val === undefined || val === null || val === '') continue;
+      const num = Number(val);
+      if (Number.isFinite(num)) return num;
+    }
+  }
+  return undefined;
+}
+
+function isSafeRedirectUrl(candidate?: string): boolean {
+  if (!candidate) return false;
+  try {
+    const parsed = new URL(candidate);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function normalizeBridgePayStatus(rawStatus: string): 'PENDING' | 'COMPLETED' | 'FAILED' {
+  const s = (rawStatus || '').trim().toUpperCase();
+  if (
+    [
+      'SUCCESS',
+      'SUCCESSFUL',
+      'SUCCEEDED',
+      'PAID',
+      'COMPLETED',
+      'COMPLETE',
+      'ACCEPTED',
+      'SETTLED',
+      'APPROVED',
+      'CONFIRMED',
+      'VERIFIED',
+      'CAPTURED',
+      'DONE',
+      'PROCESSED',
+      'FINISHED',
+    ].includes(s)
+  ) {
+    return 'COMPLETED';
+  }
+  if (
+    [
+      'FAILED',
+      'FAIL',
+      'REFUSED',
+      'DECLINED',
+      'CANCELLED',
+      'CANCELED',
+      'EXPIRED',
+      'ERROR',
+      'REJECTED',
+      'TIMEOUT',
+      'ABORTED',
+    ].includes(s)
+  ) {
+    return 'FAILED';
+  }
+  return 'PENDING';
+}
+
+function getHeaderValue(
+  headers: Record<string, string | string[] | undefined>,
+  name: string,
+): string {
+  const target = name.toLowerCase();
+  for (const [k, v] of Object.entries(headers)) {
+    if (k.toLowerCase() === target) {
+      return Array.isArray(v) ? String(v[0] || '').trim() : String(v || '').trim();
+    }
+  }
+  return '';
+}
+
+export function verifyBridgePayWebhookPayload(
+  rawBody: string,
+  headers: Record<string, string | string[] | undefined>,
+  webhookSecret: string,
+  nowSeconds = Math.floor(Date.now() / 1000),
+): { valid: boolean; reason?: string; event?: string; timestamp?: number } {
+  const cleanSecret = (webhookSecret || '').trim();
+  if (!cleanSecret) {
+    return { valid: false, reason: 'BRIDGE_PAY_WEBHOOK_SECRET non configuré.' };
+  }
+
+  const rawSignature = getHeaderValue(headers, 'x-webhook-signature');
+  const rawTimestamp = getHeaderValue(headers, 'x-webhook-timestamp');
+  const eventName = getHeaderValue(headers, 'x-webhook-event');
+
+  if (!rawSignature || !rawTimestamp) {
+    return { valid: false, reason: 'En-têtes X-Webhook-Signature ou X-Webhook-Timestamp manquants.' };
+  }
+
+  const eventTimestamp = Number.parseInt(rawTimestamp, 10);
+  if (!Number.isFinite(eventTimestamp) || String(eventTimestamp) !== rawTimestamp) {
+    return { valid: false, reason: 'X-Webhook-Timestamp invalide.' };
+  }
+
+  if (Math.abs(nowSeconds - eventTimestamp) > WEBHOOK_TOLERANCE_SECONDS) {
+    return { valid: false, reason: 'Webhook expiré (horodatage hors fenêtre de 300s).' };
+  }
+
+  const normalizedSig = rawSignature.replace(/^sha256=/i, '').trim().toLowerCase();
+  const signedPayload = `${rawTimestamp}.${rawBody}`;
+  const expectedSig = crypto
+    .createHmac('sha256', cleanSecret)
+    .update(signedPayload, 'utf8')
+    .digest('hex');
+
+  const incomingBuf = Buffer.from(normalizedSig, 'utf8');
+  const expectedBuf = Buffer.from(expectedSig, 'utf8');
+  if (incomingBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(incomingBuf, expectedBuf)) {
+    return { valid: false, reason: 'Signature HMAC-SHA256 invalide.' };
+  }
+
+  return { valid: true, event: eventName || undefined, timestamp: eventTimestamp };
+}
+
+export class BridgePayProvider implements PaymentProviderInterface {
+  public readonly name = 'bridgepay';
+  public readonly displayName = 'BRIDGE PAY';
+
+  public isConfigured(): boolean {
+    return getPaymentConfig().bridgePay.isConfigured;
+  }
+
+  public isLiveReady(): boolean {
+    return getPaymentConfig().bridgePay.isLiveReady;
+  }
+
+  public getDiagnostics() {
+    const bp = getPaymentConfig().bridgePay;
+    return {
+      env: bp.env,
+      configured: bp.isConfigured,
+      isLiveReady: bp.isLiveReady,
+      apiKeyMode: bp.apiKeyMode,
+      keyModeMismatch: bp.keyModeMismatch,
+      webhookSecretConfigured: bp.isWebhookSecretConfigured,
+      proxyConfigured: bp.isProxyConfigured,
+      missingParams: bp.missingParams,
+      supportedCurrency: bp.supportedCurrency,
+      supportedChannels: bp.supportedChannels,
+    };
+  }
+
+  private assertConfigReady(bp: BridgePayConfig): void {
+    if (bp.keyModeMismatch) {
+      console.warn('[BRIDGE PAY] Configuration mismatch: API key mode does not match BRIDGE_PAY_ENV');
+      throw new ProviderGatewayError(
+        'Le service de paiement BRIDGE est temporairement indisponible (configuration en cours de vérification).',
+        503,
+        undefined,
+        'KEY_MODE_MISMATCH',
+      );
+    }
+    if (!bp.apiUrlValid) {
+      console.warn('[BRIDGE PAY] Configuration error: invalid gateway endpoint URL');
+      throw new ProviderGatewayError(
+        'Le service de paiement BRIDGE est temporairement indisponible.',
+        503,
+        undefined,
+        'INVALID_GATEWAY_URL',
+      );
+    }
+    if (!bp.apiKey) {
+      console.warn('[BRIDGE PAY] Configuration error: BRIDGE_PAY_API_KEY missing');
+      throw new ProviderGatewayError(
+        'Le service de paiement BRIDGE n’est pas encore activé pour cette opération.',
+        503,
+        undefined,
+        'MISSING_API_KEY',
+      );
+    }
+  }
+
+  private async requestJson(
+    url: string,
+    options: RequestInit,
+    endpointLabel: string,
+  ): Promise<{ ok: boolean; status: number; rawText: string; parsed: Record<string, unknown> | null }> {
+    const bp = getPaymentConfig().bridgePay;
+    const flatHeaders: Record<string, string> = {};
+    if (options.headers && typeof options.headers === 'object' && !Array.isArray(options.headers)) {
+      for (const [k, v] of Object.entries(options.headers as Record<string, string>)) {
+        if (typeof v === 'string') flatHeaders[k] = v;
+      }
+    }
+
+    let response: { ok: boolean; status: number; rawText: string };
+    try {
+      response = await paymentHttpRequest(
+        url,
+        {
+          method: options.method || 'GET',
+          headers: flatHeaders,
+          body: typeof options.body === 'string' ? options.body : undefined,
+          timeoutMs: 15_000,
+        },
+        bp.proxyUrl || undefined,
+      );
+    } catch (err) {
+      const name = err instanceof Error ? err.name : '';
+      console.error(`[BRIDGE PAY] Network error on ${endpointLabel}:`, name || 'fetch_failed');
+      if (name === 'TimeoutError' || name === 'AbortError') {
+        throw new ProviderGatewayError(
+          'Le délai de traitement BRIDGE a expiré. Veuillez vérifier le statut de votre opération avant de réessayer.',
+          504,
+          undefined,
+          'TIMEOUT',
+        );
+      }
+      throw new ProviderGatewayError(
+        'Connexion momentanément indisponible avec le service de paiement BRIDGE. Veuillez réessayer.',
+        502,
+        undefined,
+        'NETWORK_ERROR',
+      );
+    }
+
+    const rawText = response.rawText;
+    let parsed: Record<string, unknown> | null = null;
+    try {
+      const candidate = JSON.parse(rawText);
+      if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+        parsed = candidate as Record<string, unknown>;
+      }
+    } catch {
+      parsed = null;
+    }
+
+    return { ok: response.ok, status: response.status, rawText, parsed };
+  }
+
+  public async testAuthentication(): Promise<{
+    ok: boolean;
+    env: string;
+    isLiveReady: boolean;
+    apiKeyMode: string;
+    apiKeyLength: number;
+    webhookSecretConfigured: boolean;
+    httpStatus?: number;
+    message: string;
+  }> {
+    const bp = getPaymentConfig().bridgePay;
+    const baseMeta = {
+      env: bp.env,
+      isLiveReady: bp.isLiveReady,
+      apiKeyMode: bp.apiKeyMode,
+      apiKeyLength: bp.apiKey.length,
+      webhookSecretConfigured: bp.isWebhookSecretConfigured,
+    };
+
+    try {
+      this.assertConfigReady(bp);
+      let res = await this.requestJson(
+        `${bp.apiUrl}/checkout-sessions/?limit=1`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${bp.apiKey}`,
+            Accept: 'application/json',
+          },
+        },
+        '/checkout-sessions/',
+      );
+
+      if (res.status === 404) {
+        res = await this.requestJson(
+          `${bp.apiUrl}/transactions/?limit=1`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${bp.apiKey}`,
+              Accept: 'application/json',
+            },
+          },
+          '/transactions/',
+        );
+      }
+
+      if (res.ok) {
+        return {
+          ...baseMeta,
+          ok: true,
+          httpStatus: res.status,
+          message: `Connexion BRIDGE PAY (${bp.env}) réussie : les identifiants serveur sont valides et opérationnels.`,
+        };
+      }
+
+      const detail = extractSafeErrorMessage(res.rawText);
+      console.warn('[BRIDGE PAY] Auth check rejected:', { status: res.status, detail: sanitizeBridgeErrorMessage(detail, 'rejected') });
+      return {
+        ...baseMeta,
+        ok: false,
+        httpStatus: res.status,
+        message:
+          res.status === 401 || res.status === 403
+            ? `Authentification BRIDGE PAY refusée. Vérifiez la clé API serveur et le mode ${bp.env}.`
+            : `La passerelle BRIDGE PAY a retourné un statut inattendu (${res.status}).`,
+      };
+    } catch (err) {
+      return {
+        ...baseMeta,
+        ok: false,
+        message: err instanceof Error ? sanitizeBridgeErrorMessage(err.message) : 'Échec du test de connexion BRIDGE PAY.',
+      };
+    }
+  }
+
+  public async initiatePayment(payload: PaymentInitRequest): Promise<PaymentInitResponse> {
+    const cfg = getPaymentConfig();
+    const bp = cfg.bridgePay;
+    this.assertConfigReady(bp);
+
+    const cleanAppUrl = cfg.appUrl.replace(/\/+$/, '');
+    const refEncoded = encodeURIComponent(payload.reference);
+    const returnUrl = `${cleanAppUrl}/app/deposit?bridgepay_ref=${refEncoded}&status=return`;
+
+    const phone = normalizePhone(payload.customerPhone);
+    const country = inferBridgePayCountry(phone, 'CM');
+    const network = mapBridgePayNetwork(payload.method, country);
+    if (!network) {
+      throw new ProviderGatewayError(
+        'Moyen de paiement non pris en charge. Choisissez MTN Mobile Money, Orange Money ou Carte bancaire.',
+        400,
+      );
+    }
+
+    if (network !== 'card' && !phone) {
+      throw new ProviderGatewayError(
+        'Veuillez saisir le numéro Mobile Money à débiter (ex. 659214154).',
+        400,
+      );
+    }
+
+    const { firstName, lastName } = splitCustomerName(payload.customerName);
+    const amountFormatted = (Math.round(payload.amount * 100) / 100).toFixed(2);
+
+    const body: Record<string, unknown> = {
+      amount: amountFormatted,
+      currency: (payload.currency || 'XAF').toUpperCase(),
+      country,
+      network,
+      description: payload.description.slice(0, 180),
+      customer: {
+        email: payload.customerEmail || 'client@bridge.africa',
+        first_name: firstName,
+        last_name: lastName,
+        ...(phone ? { phone } : {}),
+      },
+      ...(network === 'card' ? { return_url: returnUrl } : {}),
+    };
+
+    const res = await this.requestJson(
+      `${bp.apiUrl}/payments/softpay/`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${bp.apiKey}`,
+          'Idempotency-Key': payload.idempotencyKey,
+        },
+        body: JSON.stringify(body),
+      },
+      '/payments/softpay/',
+    );
+
+    if (!res.ok) {
+      const detail = extractSafeErrorMessage(res.rawText);
+      console.warn(`[BRIDGE PAY] Payment initiation rejected (${res.status}) ref=${payload.reference}: ${detail || 'upstream_error'}`);
+      if (res.status === 401 || res.status === 403) {
+        throw new ProviderGatewayError(
+          'BRIDGE ne peut pas initialiser ce paiement pour le moment. Contactez le support si le problème persiste.',
+          502,
+          res.status,
+          'AUTH_ERROR',
+        );
+      }
+      if (res.status === 400 || res.status === 422) {
+        const lower = detail.toLowerCase();
+        const friendly =
+          lower.includes('phone') || lower.includes('number') || lower.includes('msisdn')
+            ? 'Numéro Mobile Money invalide ou non éligible pour cet opérateur.'
+            : lower.includes('amount') || lower.includes('minimum') || lower.includes('limit')
+              ? 'Le montant saisi n’est pas accepté pour ce moyen de paiement.'
+              : 'La demande de paiement n’a pas pu être initialisée. Vérifiez le numéro et le montant saisis.';
+        throw new ProviderGatewayError(friendly, 400, res.status, 'VALIDATION_ERROR');
+      }
+      throw new ProviderGatewayError(
+        'Le service de paiement BRIDGE rencontre une difficulté temporaire. Veuillez réessayer dans quelques instants.',
+        502,
+        res.status,
+        'UPSTREAM_ERROR',
+      );
+    }
+
+    const raw = res.parsed || {};
+    const dataObj =
+      typeof raw.data === 'object' && raw.data !== null
+        ? (raw.data as Record<string, unknown>)
+        : raw;
+    const candidates = [dataObj, raw];
+
+    const rawCheckoutUrl = pickString(candidates, [
+      'checkout_url',
+      'payment_url',
+      'redirect_url',
+      'url',
+    ]);
+    const checkoutUrl = isSafeRedirectUrl(rawCheckoutUrl) ? rawCheckoutUrl : undefined;
+    const instructions = pickString(candidates, ['instructions', 'ussd_code', 'message']);
+    const providerReference =
+      pickString(candidates, ['payment_id', 'transaction_id', 'checkout_session_id', 'id', 'reference']) ||
+      payload.reference;
+    const rawStatus =
+      pickString(candidates, ['status', 'payment_status', 'transaction_status', 'state']) || 'PENDING';
+    const normalizedStatus = normalizeBridgePayStatus(rawStatus);
+
+    return {
+      provider: 'bridgepay',
+      providerReference,
+      status: normalizedStatus,
+      mode: bp.env,
+      checkoutUrl,
+      paymentToken: pickString(candidates, ['token', 'client_secret']),
+      instructions:
+        instructions && instructions !== 'Payment pushed successfully' ? instructions : undefined,
+      message: checkoutUrl
+        ? 'Votre session de paiement sécurisée BRIDGE est prête. Finalisez le règlement pour créditer automatiquement votre portefeuille.'
+        : `Une demande de validation a été envoyée sur le ${phone || 'numéro renseigné'}. Confirmez avec votre code PIN Mobile Money ; votre solde BRIDGE sera actualisé automatiquement dès confirmation.`,
+    };
+  }
+
+  public async verifyTransaction(providerReference: string): Promise<PaymentVerifyResponse> {
+    const bp = getPaymentConfig().bridgePay;
+    this.assertConfigReady(bp);
+
+    const encodedRef = encodeURIComponent(providerReference);
+    let res = await this.requestJson(
+      `${bp.apiUrl}/payments/${encodedRef}/verify/`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${bp.apiKey}`,
+          Accept: 'application/json',
+        },
+      },
+      '/payments/:id/verify/',
+    );
+
+    // Hosted checkout session IDs or generic transaction IDs may resolve on alternate endpoints
+    if (res.status === 404) {
+      res = await this.requestJson(
+        `${bp.apiUrl}/checkout-sessions/${encodedRef}/`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${bp.apiKey}`,
+            Accept: 'application/json',
+          },
+        },
+        '/checkout-sessions/:id/',
+      );
+    }
+
+    if (res.status === 404) {
+      res = await this.requestJson(
+        `${bp.apiUrl}/transactions/${encodedRef}/`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${bp.apiKey}`,
+            Accept: 'application/json',
+          },
+        },
+        '/transactions/:id/',
+      );
+    }
+
+    if (!res.ok) {
+      const detail = extractSafeErrorMessage(res.rawText);
+      console.warn('[BRIDGE PAY] Verification failed:', { status: res.status, ref: providerReference, detail });
+      throw new ProviderGatewayError(
+        'Vérification de la transaction momentanément indisponible. Réessayez dans quelques secondes.',
+        res.status >= 400 && res.status < 500 ? 400 : 502,
+        res.status,
+        'VERIFY_ERROR',
+      );
+    }
+
+    const raw = res.parsed || {};
+    const dataObj =
+      typeof raw.data === 'object' && raw.data !== null && !Array.isArray(raw.data)
+        ? (raw.data as Record<string, unknown>)
+        : raw;
+    const nestedObjs = [
+      dataObj.payment,
+      dataObj.transaction,
+      dataObj.checkout_session,
+      dataObj,
+      raw.payment,
+      raw.transaction,
+      raw,
+    ].filter((obj): obj is Record<string, unknown> => typeof obj === 'object' && obj !== null && !Array.isArray(obj));
+
+    const rawStatus =
+      pickString(nestedObjs, [
+        'status',
+        'payment_status',
+        'transaction_status',
+        'tx_status',
+        'state',
+        'payment_state',
+        'result',
+      ]) || 'PENDING';
+    const normalizedStatus = normalizeBridgePayStatus(rawStatus);
+    const amount = pickNumber(nestedObjs, ['amount', 'total_amount', 'gross_amount']);
+    const currency = pickString(nestedObjs, ['currency'])?.toUpperCase();
+    const merchantReference = pickString(nestedObjs, ['external_reference', 'reference']);
+
+    console.info('[BRIDGE PAY] Verify result:', {
+      ref: providerReference,
+      http: res.status,
+      rawStatus: rawStatus.toUpperCase(),
+      normalizedStatus,
+      amount: amount ?? null,
+      currency: currency ?? null,
+      keys: Object.keys(dataObj).slice(0, 12),
+    });
+
+    return {
+      provider: 'bridgepay',
+      providerReference,
+      merchantReference,
+      status: normalizedStatus,
+      verified: normalizedStatus === 'COMPLETED',
+      amount,
+      currency,
+      paymentMethod: pickString(nestedObjs, ['network', 'payment_method', 'channel']),
+      rawStatus: rawStatus.toUpperCase(),
+      failureReason:
+        normalizedStatus === 'FAILED'
+          ? pickString(nestedObjs, ['failure_reason', 'reason', 'error_message'])
+          : undefined,
+      mode: bp.env,
+      message:
+        normalizedStatus === 'COMPLETED'
+          ? 'Paiement confirmé par BRIDGE.'
+          : normalizedStatus === 'FAILED'
+            ? 'Ce paiement a été refusé, annulé ou a expiré.'
+            : 'Paiement en attente de confirmation opérateur.',
+    };
+  }
+
+  public async processPayout(payload: PayoutRequest): Promise<PayoutResponse> {
+    const bp = getPaymentConfig().bridgePay;
+    this.assertConfigReady(bp);
+
+    const phone = normalizePhone(payload.recipientAccount);
+    if (!phone) {
+      throw new ProviderGatewayError(
+        'Veuillez renseigner un numéro Mobile Money bénéficiaire valide.',
+        400,
+      );
+    }
+
+    const country = inferBridgePayCountry(phone, payload.country || 'CM').toUpperCase().slice(0, 2);
+    const network = mapBridgePayNetwork(payload.channel, country);
+    if (!network || network === 'card') {
+      throw new ProviderGatewayError(
+        'Sélectionnez un opérateur Mobile Money valide pour ce retrait (MTN MoMo ou Orange Money).',
+        400,
+      );
+    }
+
+    const cemacCountries = new Set(['CM', 'GA', 'CG', 'TD', 'CF', 'GQ']);
+    const uemoaCountries = new Set(['BJ', 'BF', 'CI', 'ML', 'NE', 'SN', 'TG', 'GW']);
+    const requestedCurrency = (payload.currency || 'XAF').toUpperCase();
+    const currency = cemacCountries.has(country)
+      ? 'XAF'
+      : uemoaCountries.has(country)
+        ? 'XOF'
+        : requestedCurrency;
+
+    const { firstName, lastName } = splitCustomerName(payload.recipientName);
+    const amountFormatted = (Math.round(payload.amount * 100) / 100).toFixed(2);
+    const res = await this.requestJson(
+      `${bp.apiUrl}/payouts/initialize/`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Bearer ${bp.apiKey}`,
+          'Idempotency-Key': payload.idempotencyKey,
+        },
+        body: JSON.stringify({
+          amount: amountFormatted,
+          currency,
+          country,
+          network,
+          description: `Retrait BRIDGE ${payload.reference}`.slice(0, 120),
+          recipient: {
+            first_name: firstName,
+            last_name: lastName,
+            phone,
+          },
+        }),
+      },
+      '/payouts/initialize/',
+    );
+
+    if (!res.ok) {
+      const detail = extractSafeErrorMessage(res.rawText);
+      const lower = `${detail} ${res.rawText}`.toLowerCase();
+      console.warn(`[BRIDGE PAY] Payout initiation rejected (${res.status}) ref=${payload.reference}: ${detail || 'upstream_error'}`);
+      if (lower.includes('whitelist') || lower.includes('ip_not_whitelisted') || lower.includes('not whitelisted')) {
+        throw new ProviderGatewayError(
+          'Les retraits automatiques nécessitent l’autorisation de l’adresse IP fixe du serveur (vérifiez votre IP dans Admin → Passerelles).',
+          422,
+          res.status,
+          'IP_NOT_ALLOWED',
+        );
+      }
+      if (lower.includes('insufficient') || lower.includes('balance')) {
+        throw new ProviderGatewayError(
+          'Solde de trésorerie insuffisant pour exécuter ce retrait automatique pour le moment.',
+          422,
+          res.status,
+          'INSUFFICIENT_TREASURY',
+        );
+      }
+      if (lower.includes('currency_country_mismatch')) {
+        throw new ProviderGatewayError(
+          'La devise demandée ne correspond pas au pays du numéro Mobile Money bénéficiaire.',
+          400,
+          res.status,
+          'CURRENCY_COUNTRY_MISMATCH',
+        );
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw new ProviderGatewayError(
+          'Les retraits automatiques ne sont pas encore activés sur votre espace (vérifiez les droits PAYOUT et la liste blanche IP).',
+          403,
+          res.status,
+          'PAYOUT_AUTH_ERROR',
+        );
+      }
+      if (res.status === 400 || res.status === 422) {
+        const friendly =
+          lower.includes('phone') || lower.includes('recipient') || lower.includes('msisdn')
+            ? 'Numéro Mobile Money bénéficiaire invalide ou non éligible pour cet opérateur.'
+            : lower.includes('amount') || lower.includes('minimum') || lower.includes('limit')
+              ? 'Le montant du retrait n’est pas accepté pour cet opérateur.'
+              : 'Le retrait n’a pas pu être initialisé. Vérifiez le numéro bénéficiaire, l’opérateur et le montant.';
+        throw new ProviderGatewayError(friendly, 400, res.status, 'PAYOUT_VALIDATION_ERROR');
+      }
+      throw new ProviderGatewayError(
+        'Le retrait n’a pas pu être initialisé pour le moment. Veuillez réessayer plus tard.',
+        502,
+        res.status,
+        'PAYOUT_ERROR',
+      );
+    }
+
+    const raw = res.parsed || {};
+    const dataObj =
+      typeof raw.data === 'object' && raw.data !== null && !Array.isArray(raw.data)
+        ? (raw.data as Record<string, unknown>)
+        : raw;
+    const candidates = [dataObj.payout, dataObj.transaction, dataObj, raw.payout, raw].filter(
+      (obj): obj is Record<string, unknown> => typeof obj === 'object' && obj !== null && !Array.isArray(obj),
+    );
+
+    const providerReference =
+      pickString(candidates, ['payout_id', 'transaction_id', 'id', 'reference']) || payload.reference;
+    const rawStatus = pickString(candidates, ['status', 'payout_status', 'transaction_status', 'state']) || 'PENDING';
+
+    return {
+      provider: 'bridgepay',
+      providerReference,
+      merchantReference: payload.reference,
+      status: normalizeBridgePayStatus(rawStatus),
+      mode: bp.env,
+      rawStatus: rawStatus.toUpperCase(),
+      operatorCode: network,
+      message: 'Demande de retrait transmise via BRIDGE PAY.',
+    };
+  }
+
+  public async verifyPayout(providerReference: string): Promise<PaymentVerifyResponse> {
+    const bp = getPaymentConfig().bridgePay;
+    this.assertConfigReady(bp);
+
+    const encodedRef = encodeURIComponent(providerReference);
+    let res = await this.requestJson(
+      `${bp.apiUrl}/payouts/${encodedRef}/verify/`,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${bp.apiKey}`,
+          Accept: 'application/json',
+        },
+      },
+      '/payouts/:id/verify/',
+    );
+
+    if (res.status === 404) {
+      res = await this.requestJson(
+        `${bp.apiUrl}/payouts/${encodedRef}/`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${bp.apiKey}`,
+            Accept: 'application/json',
+          },
+        },
+        '/payouts/:id/',
+      );
+    }
+
+    if (res.status === 404) {
+      res = await this.requestJson(
+        `${bp.apiUrl}/transactions/${encodedRef}/`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${bp.apiKey}`,
+            Accept: 'application/json',
+          },
+        },
+        '/transactions/:id/',
+      );
+    }
+
+    if (!res.ok) {
+      const detail = extractSafeErrorMessage(res.rawText);
+      console.warn(`[BRIDGE PAY] Payout verification rejected (${res.status}) ref=${providerReference}: ${detail || 'verify_failed'}`);
+      throw new ProviderGatewayError(
+        'Vérification du retrait momentanément indisponible. Réessayez dans quelques secondes.',
+        res.status >= 400 && res.status < 500 ? 400 : 502,
+        res.status,
+        'VERIFY_PAYOUT_ERROR',
+      );
+    }
+
+    const raw = res.parsed || {};
+    const dataObj =
+      typeof raw.data === 'object' && raw.data !== null && !Array.isArray(raw.data)
+        ? (raw.data as Record<string, unknown>)
+        : raw;
+    const candidates = [dataObj.payout, dataObj.transaction, dataObj, raw.payout, raw.transaction, raw].filter(
+      (obj): obj is Record<string, unknown> => typeof obj === 'object' && obj !== null && !Array.isArray(obj),
+    );
+
+    const rawStatus =
+      pickString(candidates, ['status', 'payout_status', 'transaction_status', 'state']) || 'PENDING';
+    const normalizedStatus = normalizeBridgePayStatus(rawStatus);
+
+    return {
+      provider: 'bridgepay',
+      providerReference,
+      merchantReference: pickString(candidates, ['external_reference', 'reference']),
+      status: normalizedStatus,
+      verified: normalizedStatus === 'COMPLETED',
+      amount: pickNumber(candidates, ['amount', 'net_amount']),
+      currency: pickString(candidates, ['currency'])?.toUpperCase(),
+      paymentMethod: pickString(candidates, ['network', 'payment_method']),
+      rawStatus: rawStatus.toUpperCase(),
+      failureReason:
+        normalizedStatus === 'FAILED'
+          ? pickString(candidates, ['failure_reason', 'reason', 'error_message']) ||
+            'Le retrait n’a pas pu aboutir auprès de l’opérateur Mobile Money.'
+          : undefined,
+      mode: bp.env,
+      message:
+        normalizedStatus === 'COMPLETED'
+          ? 'Retrait confirmé par BRIDGE.'
+          : normalizedStatus === 'FAILED'
+            ? 'Ce retrait a échoué et le montant réservé a été libéré.'
+            : 'Retrait en cours de traitement par BRIDGE.',
+    };
+  }
+
+  public verifyWebhookRequest(
+    rawBody: string,
+    headers: Record<string, string | string[] | undefined>,
+  ): { valid: boolean; reason?: string; event?: string; timestamp?: number } {
+    const bp = getPaymentConfig().bridgePay;
+    return verifyBridgePayWebhookPayload(rawBody, headers, bp.webhookSecret);
+  }
+
+  public verifyWebhookSignature(_rawBody: string, _signatureHeader: string): boolean {
+    // Bridge Pay requires X-Webhook-Timestamp + rawBody HMAC verification via verifyWebhookRequest.
+    return false;
+  }
+}

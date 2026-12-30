@@ -1,0 +1,187 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant night (&:where([data-theme="night"], [data-theme="night"] *));
+
+@layer base {
+  :root {
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    --bridge-canvas: #f3f6fb;
+    --bridge-surface: #ffffff;
+    --bridge-surface-muted: #f8fafc;
+    --bridge-border: #e2e8f0;
+    --bridge-text: #0b1f3a;
+    --bridge-text-muted: #475569;
+  }
+
+  html.dark {
+    --bridge-canvas: #0b1120;
+    --bridge-surface: #111827;
+    --bridge-surface-muted: #1e293b;
+    --bridge-border: #334155;
+    --bridge-text: #f1f5f9;
+    --bridge-text-muted: #94a3b8;
+  }
+
+  html[data-theme="night"] {
+    --bridge-canvas: #040814;
+    --bridge-surface: #0b1224;
+    --bridge-surface-muted: #111c36;
+    --bridge-border: #1e2e4f;
+    --bridge-text: #e2e8f0;
+    --bridge-text-muted: #94a3b8;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--bridge-canvas);
+    color: var(--bridge-text);
+    transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  html.dark :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    background-color: #0f172a;
+    color: #f1f5f9;
+    border-color: #334155;
+  }
+
+  html[data-theme="night"] :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    background-color: #070d1b;
+    color: #e2e8f0;
+    border-color: #1e2e4f;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@keyframes bridge-fade-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bridge-shimmer {
+  0% {
+    transform: translate3d(-100%, 0, 0);
+  }
+  100% {
+    transform: translate3d(100%, 0, 0);
+  }
+}
+
+@keyframes bridge-pulse-soft {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes bridge-check-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes bridge-modal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bridge-glow-drift {
+  0%, 100% {
+    opacity: 0.45;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 0.75;
+    transform: translate3d(8px, -6px, 0);
+  }
+}
+
+.bridge-fade-up {
+  animation: bridge-fade-up 320ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bridge-modal-in {
+  animation: bridge-modal-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bridge-check-pop {
+  animation: bridge-check-pop 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.bridge-pulse-soft {
+  animation: bridge-pulse-soft 2.2s ease-in-out infinite;
+}
+
+.bridge-glow-drift {
+  animation: bridge-glow-drift 6s ease-in-out infinite;
+}
+
+.bridge-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(148, 163, 184, 0.16);
+}
+
+.bridge-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.28) 50%, transparent 100%);
+  animation: bridge-shimmer 1.35s ease-in-out infinite;
+}
+
+html.dark .bridge-skeleton::after,
+html[data-theme="night"] .bridge-skeleton::after {
+  background: linear-gradient(90deg, transparent 0%, rgba(148, 163, 184, 0.18) 50%, transparent 100%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bridge-fade-up,
+  .bridge-modal-in,
+  .bridge-check-pop,
+  .bridge-pulse-soft,
+  .bridge-glow-drift,
+  .bridge-skeleton::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

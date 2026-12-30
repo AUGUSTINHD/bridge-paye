@@ -1,0 +1,285 @@
+import type { CorridorConfig, CountryConfig } from '../types/brige.ts';
+
+export const BOOTSTRAPPED_ADMIN_EMAIL = 'entcheuaugustin@gmail.com';
+
+export const DEFAULT_COUNTRIES: CountryConfig[] = [
+  {
+    code: 'CM',
+    name: 'Cameroun',
+    currencyCode: 'XAF',
+    currencyName: 'Franc CFA (CEMAC)',
+    dialCode: '+237',
+    active: true,
+    minTransfer: 500,
+    maxTransfer: 5000000,
+    dailyLimit: 2500000,
+    monthlyLimit: 15000000,
+  },
+  {
+    code: 'CI',
+    name: "Côte d'Ivoire",
+    currencyCode: 'XOF',
+    currencyName: 'Franc CFA (UEMOA)',
+    dialCode: '+225',
+    active: true,
+    minTransfer: 500,
+    maxTransfer: 5000000,
+    dailyLimit: 2500000,
+    monthlyLimit: 15000000,
+  },
+  {
+    code: 'SN',
+    name: 'Sénégal',
+    currencyCode: 'XOF',
+    currencyName: 'Franc CFA (UEMOA)',
+    dialCode: '+221',
+    active: true,
+    minTransfer: 500,
+    maxTransfer: 5000000,
+    dailyLimit: 2500000,
+    monthlyLimit: 15000000,
+  },
+  {
+    code: 'NG',
+    name: 'Nigeria',
+    currencyCode: 'NGN',
+    currencyName: 'Naira nigérian',
+    dialCode: '+234',
+    active: true,
+    minTransfer: 1000,
+    maxTransfer: 10000000,
+    dailyLimit: 5000000,
+    monthlyLimit: 25000000,
+  },
+  {
+    code: 'GH',
+    name: 'Ghana',
+    currencyCode: 'GHS',
+    currencyName: 'Cedi ghanéen',
+    dialCode: '+233',
+    active: true,
+    minTransfer: 10,
+    maxTransfer: 100000,
+    dailyLimit: 50000,
+    monthlyLimit: 300000,
+  },
+  {
+    code: 'KE',
+    name: 'Kenya',
+    currencyCode: 'KES',
+    currencyName: 'Shilling kényan',
+    dialCode: '+254',
+    active: true,
+    minTransfer: 100,
+    maxTransfer: 1000000,
+    dailyLimit: 500000,
+    monthlyLimit: 3000000,
+  },
+  {
+    code: 'BJ',
+    name: 'Bénin',
+    currencyCode: 'XOF',
+    currencyName: 'Franc CFA (UEMOA)',
+    dialCode: '+229',
+    active: true,
+    minTransfer: 500,
+    maxTransfer: 4000000,
+    dailyLimit: 2000000,
+    monthlyLimit: 12000000,
+  },
+  {
+    code: 'TG',
+    name: 'Togo',
+    currencyCode: 'XOF',
+    currencyName: 'Franc CFA (UEMOA)',
+    dialCode: '+228',
+    active: true,
+    minTransfer: 500,
+    maxTransfer: 4000000,
+    dailyLimit: 2000000,
+    monthlyLimit: 12000000,
+  },
+  {
+    code: 'GA',
+    name: 'Gabon',
+    currencyCode: 'XAF',
+    currencyName: 'Franc CFA (CEMAC)',
+    dialCode: '+241',
+    active: true,
+    minTransfer: 500,
+    maxTransfer: 5000000,
+    dailyLimit: 2500000,
+    monthlyLimit: 15000000,
+  },
+  {
+    code: 'CD',
+    name: 'RD Congo',
+    currencyCode: 'CDF',
+    currencyName: 'Franc congolais',
+    dialCode: '+243',
+    active: true,
+    minTransfer: 2000,
+    maxTransfer: 15000000,
+    dailyLimit: 8000000,
+    monthlyLimit: 40000000,
+  },
+];
+
+export const DEFAULT_CORRIDORS: CorridorConfig[] = [
+  {
+    id: 'CM_CI',
+    fromCountry: 'CM',
+    toCountry: 'CI',
+    fromCurrency: 'XAF',
+    toCurrency: 'XOF',
+    exchangeRate: 1.0,
+    fixedFee: 250,
+    percentFee: 1.2,
+    minFee: 250,
+    maxFee: 25000,
+    active: true,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'CM_SN',
+    fromCountry: 'CM',
+    toCountry: 'SN',
+    fromCurrency: 'XAF',
+    toCurrency: 'XOF',
+    exchangeRate: 1.0,
+    fixedFee: 300,
+    percentFee: 1.3,
+    minFee: 300,
+    maxFee: 25000,
+    active: true,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'CM_NG',
+    fromCountry: 'CM',
+    toCountry: 'NG',
+    fromCurrency: 'XAF',
+    toCurrency: 'NGN',
+    exchangeRate: 2.65,
+    fixedFee: 500,
+    percentFee: 1.8,
+    minFee: 500,
+    maxFee: 35000,
+    active: true,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'CI_CM',
+    fromCountry: 'CI',
+    toCountry: 'CM',
+    fromCurrency: 'XOF',
+    toCurrency: 'XAF',
+    exchangeRate: 1.0,
+    fixedFee: 250,
+    percentFee: 1.2,
+    minFee: 250,
+    maxFee: 25000,
+    active: true,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'SN_CI',
+    fromCountry: 'SN',
+    toCountry: 'CI',
+    fromCurrency: 'XOF',
+    toCurrency: 'XOF',
+    exchangeRate: 1.0,
+    fixedFee: 150,
+    percentFee: 0.9,
+    minFee: 150,
+    maxFee: 15000,
+    active: true,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'CM_GH',
+    fromCountry: 'CM',
+    toCountry: 'GH',
+    fromCurrency: 'XAF',
+    toCurrency: 'GHS',
+    exchangeRate: 0.025,
+    fixedFee: 450,
+    percentFee: 1.6,
+    minFee: 450,
+    maxFee: 30000,
+    active: true,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'CM_KE',
+    fromCountry: 'CM',
+    toCountry: 'KE',
+    fromCurrency: 'XAF',
+    toCurrency: 'KES',
+    exchangeRate: 0.21,
+    fixedFee: 500,
+    percentFee: 1.7,
+    minFee: 500,
+    maxFee: 35000,
+    active: true,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+  {
+    id: 'NG_CM',
+    fromCountry: 'NG',
+    toCountry: 'CM',
+    fromCurrency: 'NGN',
+    toCurrency: 'XAF',
+    exchangeRate: 0.375,
+    fixedFee: 400,
+    percentFee: 1.8,
+    minFee: 400,
+    maxFee: 40000,
+    active: true,
+    updatedAt: '2026-12-01T00:00:00.000Z',
+  },
+];
+
+export const PAYMENT_METHODS = [
+  { id: 'MTN_MOMO', label: 'MTN Mobile Money', channel: 'Mobile Money' },
+  { id: 'ORANGE_MONEY', label: 'Orange Money', channel: 'Mobile Money' },
+  { id: 'WAVE', label: 'Wave', channel: 'Mobile Money' },
+  { id: 'VISA_MASTERCARD', label: 'Carte bancaire (Visa / Mastercard)', channel: 'Carte bancaire' },
+  { id: 'BANK_TRANSFER', label: 'Virement bancaire régional', channel: 'Banque' },
+];
+
+export function formatMoney(amount: number, currency = 'XAF'): string {
+  const formatted = new Intl.NumberFormat('fr-FR', {
+    minimumFractionDigits: currency === 'USD' || currency === 'EUR' || currency === 'GHS' ? 2 : 0,
+    maximumFractionDigits: 2,
+  }).format(Number.isFinite(amount) ? amount : 0);
+  return `${formatted} ${currency}`;
+}
+
+export function calculateCorridorFee(
+  amount: number,
+  corridor?: CorridorConfig,
+): { fee: number; netReceived: number; rate: number } {
+  if (!corridor || amount <= 0) {
+    const fee = amount > 0 ? Math.max(250, Math.round(amount * 0.015)) : 0;
+    return {
+      fee,
+      netReceived: Math.max(0, amount),
+      rate: 1,
+    };
+  }
+  const rawFee = corridor.fixedFee + (amount * corridor.percentFee) / 100;
+  const clampedFee = Math.min(corridor.maxFee, Math.max(corridor.minFee, Math.round(rawFee)));
+  const netReceived = Math.round(amount * corridor.exchangeRate * 100) / 100;
+  return {
+    fee: clampedFee,
+    netReceived,
+    rate: corridor.exchangeRate,
+  };
+}
+
+export function calculatePaymentLinkFee(amount: number, feePercent = 1.5): number {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const clamped = Math.max(0, Math.min(100, Number.isFinite(feePercent) ? feePercent : 1.5));
+  return Math.round(((amount * clamped) / 100) * 100) / 100;
+}

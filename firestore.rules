@@ -1,0 +1,975 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core Security Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'entcheuaugustin@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        isBootstrappedAdmin() ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
+    function isOptPct(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0 && data[key] <= 100);
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'firstName', 'lastName', 'email', 'country',
+          'kycStatus', 'kycLevel', 'accountStatus', 'twoFactorEnabled',
+          'riskScore', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'firstName', 'lastName', 'email', 'phone', 'country', 'city',
+          'birthDate', 'referralCode', 'kycStatus', 'kycLevel', 'accountStatus',
+          'twoFactorEnabled', 'riskScore', 'photoUrl', 'emailVerified',
+          'phoneVerified', 'payCode', 'withdrawalsDisabled', 'balanceFrozen',
+          'customDepositFeePercent', 'customWithdrawalFeePercent', 'adminCommissionPercent',
+          'unverifiedWithdrawalsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80 &&
+        data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptString(data, 'phone', 32) &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 8 &&
+        isOptString(data, 'city', 80) &&
+        isOptString(data, 'birthDate', 20) &&
+        isOptString(data, 'referralCode', 32) &&
+        data.kycStatus in ['UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED', 'MORE_INFO'] &&
+        data.kycLevel is int && data.kycLevel >= 0 && data.kycLevel <= 3 &&
+        data.accountStatus in ['ACTIVE', 'SUSPENDED', 'BLOCKED'] &&
+        data.twoFactorEnabled is bool &&
+        data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100 &&
+        isOptString(data, 'photoUrl', 500) &&
+        isOptBool(data, 'emailVerified') &&
+        isOptBool(data, 'phoneVerified') &&
+        isOptString(data, 'payCode', 32) &&
+        isOptBool(data, 'withdrawalsDisabled') &&
+        isOptBool(data, 'balanceFrozen') &&
+        isOptPct(data, 'customDepositFeePercent') &&
+        isOptPct(data, 'customWithdrawalFeePercent') &&
+        isOptPct(data, 'adminCommissionPercent') &&
+        (!('unverifiedWithdrawalsCount' in data) || (data.unverifiedWithdrawalsCount is int && data.unverifiedWithdrawalsCount >= 0)) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidPublicPayProfile(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'payCode', 'emailHash', 'country', 'primaryCurrency', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'payCode', 'emailHash', 'phoneHash', 'country', 'primaryCurrency', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.payCode is string && data.payCode.size() >= 3 && data.payCode.size() <= 32 &&
+        data.emailHash is string && data.emailHash.size() == 64 &&
+        isOptString(data, 'phoneHash', 64) &&
+        data.country is string && data.country.size() <= 8 &&
+        data.primaryCurrency is string && data.primaryCurrency.size() <= 8 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll([
+          'userId', 'primaryCurrency', 'availableBalance', 'pendingBalance',
+          'blockedBalance', 'totalSent', 'totalReceived', 'totalDeposited',
+          'totalWithdrawn', 'totalFees', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'primaryCurrency', 'availableBalance', 'pendingBalance',
+          'blockedBalance', 'totalSent', 'totalReceived', 'totalDeposited',
+          'totalWithdrawn', 'totalFees', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.primaryCurrency is string && data.primaryCurrency.size() >= 3 && data.primaryCurrency.size() <= 8 &&
+        data.availableBalance is number && data.availableBalance >= 0 &&
+        data.pendingBalance is number && data.pendingBalance >= 0 &&
+        data.blockedBalance is number && data.blockedBalance >= 0 &&
+        data.totalSent is number && data.totalSent >= 0 &&
+        data.totalReceived is number && data.totalReceived >= 0 &&
+        data.totalDeposited is number && data.totalDeposited >= 0 &&
+        data.totalWithdrawn is number && data.totalWithdrawn >= 0 &&
+        data.totalFees is number && data.totalFees >= 0 &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'transactionId', 'reference', 'entryType',
+          'accountBucket', 'amount', 'currency', 'balanceBefore', 'balanceAfter',
+          'description', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'transactionId', 'reference', 'entryType',
+          'accountBucket', 'amount', 'currency', 'balanceBefore', 'balanceAfter',
+          'description', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.transactionId is string && data.transactionId.size() >= 1 && data.transactionId.size() <= 128 &&
+        data.reference is string && data.reference.size() >= 1 && data.reference.size() <= 64 &&
+        data.entryType in ['DEBIT', 'CREDIT'] &&
+        data.accountBucket in ['AVAILABLE', 'PENDING', 'BLOCKED', 'FEES'] &&
+        data.amount is number && data.amount >= 0 &&
+        data.currency is string && data.currency.size() <= 8 &&
+        data.balanceBefore is number && data.balanceBefore >= 0 &&
+        data.balanceAfter is number && data.balanceAfter >= 0 &&
+        data.description is string && data.description.size() <= 240 &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'reference', 'userId', 'type', 'amount', 'fee', 'netAmount',
+          'currency', 'senderName', 'recipientName', 'method', 'status',
+          'riskScore', 'idempotencyKey', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'reference', 'userId', 'type', 'amount', 'fee', 'netAmount',
+          'currency', 'targetAmount', 'targetCurrency', 'exchangeRate',
+          'senderName', 'recipientName', 'countryFrom', 'countryTo',
+          'method', 'status', 'riskScore', 'idempotencyKey',
+          'relatedUserId', 'debtDeducted', 'providerFee', 'adminFeeRecipientId',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.reference is string && data.reference.size() >= 3 && data.reference.size() <= 64 &&
+        isValidId(data.userId) &&
+        data.type in ['DEPOSIT', 'TRANSFER', 'WITHDRAWAL', 'PAYMENT_LINK', 'DEBT_REPAYMENT', 'REFUND'] &&
+        data.amount is number && data.amount > 0 &&
+        data.fee is number && data.fee >= 0 &&
+        data.netAmount is number && data.netAmount >= 0 &&
+        data.currency is string && data.currency.size() <= 8 &&
+        (!('targetAmount' in data) || (data.targetAmount is number && data.targetAmount >= 0)) &&
+        isOptString(data, 'targetCurrency', 8) &&
+        (!('exchangeRate' in data) || (data.exchangeRate is number && data.exchangeRate > 0)) &&
+        data.senderName is string && data.senderName.size() <= 120 &&
+        data.recipientName is string && data.recipientName.size() <= 120 &&
+        isOptString(data, 'countryFrom', 8) &&
+        isOptString(data, 'countryTo', 8) &&
+        data.method is string && data.method.size() <= 64 &&
+        data.status in ['PENDING', 'COMPLETED', 'FAILED', 'BLOCKED', 'REFUNDED'] &&
+        data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100 &&
+        data.idempotencyKey is string && data.idempotencyKey.size() <= 128 &&
+        isOptString(data, 'relatedUserId', 128) &&
+        (!('debtDeducted' in data) || (data.debtDeducted is number && data.debtDeducted >= 0)) &&
+        (!('providerFee' in data) || (data.providerFee is number && data.providerFee >= 0)) &&
+        isOptString(data, 'adminFeeRecipientId', 128) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidBeneficiary(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'firstName', 'lastName', 'phone', 'country',
+          'currency', 'receptionAccount', 'channel', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'firstName', 'lastName', 'phone', 'country',
+          'currency', 'receptionAccount', 'channel', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80 &&
+        data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80 &&
+        data.phone is string && data.phone.size() >= 4 && data.phone.size() <= 32 &&
+        data.country is string && data.country.size() <= 8 &&
+        data.currency is string && data.currency.size() <= 8 &&
+        data.receptionAccount is string && data.receptionAccount.size() <= 120 &&
+        data.channel is string && data.channel.size() <= 64 &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidPaymentLink(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'sellerName', 'token', 'reference', 'title',
+          'amount', 'currency', 'quantity', 'amountMode', 'usageType', 'status',
+          'visits', 'clicks', 'paymentsCount', 'successfulPayments',
+          'failedPayments', 'pendingPayments', 'totalCollected', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'sellerName', 'token', 'reference', 'title', 'description',
+          'amount', 'currency', 'country', 'quantity', 'amountMode', 'feePaidBy', 'feePercent', 'usageType', 'status',
+          'clientEmail', 'clientPhone', 'imageUrl', 'expiresAt',
+          'visits', 'clicks', 'paymentsCount', 'successfulPayments',
+          'failedPayments', 'pendingPayments', 'totalCollected', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.sellerName is string && data.sellerName.size() <= 120 &&
+        isValidId(data.token) &&
+        data.reference is string && data.reference.size() <= 64 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+        isOptString(data, 'description', 500) &&
+        data.amount is number && data.amount >= 0 &&
+        data.currency is string && data.currency.size() <= 8 &&
+        isOptString(data, 'country', 8) &&
+        data.quantity is int && data.quantity >= 1 &&
+        data.amountMode in ['FIXED', 'FLEXIBLE'] &&
+        (!('feePaidBy' in data) || data.feePaidBy in ['CLIENT', 'MERCHANT']) &&
+        isOptPct(data, 'feePercent') &&
+        data.usageType in ['SINGLE', 'MULTIPLE'] &&
+        data.status in ['ACTIVE', 'EXPIRED', 'COMPLETED', 'DISABLED'] &&
+        isOptString(data, 'clientEmail', 160) &&
+        isOptString(data, 'clientPhone', 32) &&
+        isOptString(data, 'imageUrl', 500) &&
+        isOptString(data, 'expiresAt', 40) &&
+        data.visits is int && data.visits >= 0 &&
+        data.clicks is int && data.clicks >= 0 &&
+        data.paymentsCount is int && data.paymentsCount >= 0 &&
+        data.successfulPayments is int && data.successfulPayments >= 0 &&
+        data.failedPayments is int && data.failedPayments >= 0 &&
+        data.pendingPayments is int && data.pendingPayments >= 0 &&
+        data.totalCollected is number && data.totalCollected >= 0 &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidPublicPaymentLink(data) {
+      return data.keys().hasAll([
+          'token', 'linkId', 'sellerId', 'sellerName', 'title',
+          'amount', 'currency', 'quantity', 'amountMode', 'usageType', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'token', 'linkId', 'sellerId', 'sellerName', 'title', 'description',
+          'amount', 'currency', 'country', 'quantity', 'amountMode', 'feePaidBy', 'feePercent', 'usageType', 'status',
+          'expiresAt', 'imageUrl', 'createdAt'
+        ]) &&
+        isValidId(data.token) &&
+        isValidId(data.linkId) &&
+        isValidId(data.sellerId) &&
+        data.sellerName is string && data.sellerName.size() <= 120 &&
+        data.title is string && data.title.size() <= 140 &&
+        isOptString(data, 'description', 500) &&
+        data.amount is number && data.amount >= 0 &&
+        data.currency is string && data.currency.size() <= 8 &&
+        isOptString(data, 'country', 8) &&
+        data.quantity is int && data.quantity >= 1 &&
+        data.amountMode in ['FIXED', 'FLEXIBLE'] &&
+        (!('feePaidBy' in data) || data.feePaidBy in ['CLIENT', 'MERCHANT']) &&
+        isOptPct(data, 'feePercent') &&
+        data.usageType in ['SINGLE', 'MULTIPLE'] &&
+        data.status in ['ACTIVE', 'EXPIRED', 'COMPLETED', 'DISABLED'] &&
+        isOptString(data, 'expiresAt', 40) &&
+        isOptString(data, 'imageUrl', 500) &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidPaymentLinkPayment(data) {
+      return data.keys().hasAll([
+          'id', 'linkId', 'token', 'sellerId', 'payerName', 'amount',
+          'currency', 'method', 'status', 'reference', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'linkId', 'token', 'sellerId', 'payerName', 'payerEmail',
+          'amount', 'currency', 'method', 'status', 'reference', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.linkId) &&
+        isValidId(data.token) &&
+        isValidId(data.sellerId) &&
+        data.payerName is string && data.payerName.size() <= 120 &&
+        isOptString(data, 'payerEmail', 160) &&
+        data.amount is number && data.amount > 0 &&
+        data.currency is string && data.currency.size() <= 8 &&
+        data.method is string && data.method.size() <= 64 &&
+        data.status in ['PENDING', 'COMPLETED', 'FAILED'] &&
+        data.reference is string && data.reference.size() <= 64 &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidDebt(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'reference', 'initialAmount', 'paidAmount',
+          'remainingAmount', 'currency', 'reason', 'dueDate', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'userName', 'reference', 'initialAmount',
+          'paidAmount', 'remainingAmount', 'currency', 'reason', 'description',
+          'dueDate', 'status', 'attachmentName', 'createdByAdminId', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        isOptString(data, 'userEmail', 160) &&
+        isOptString(data, 'userName', 120) &&
+        data.reference is string && data.reference.size() <= 64 &&
+        data.initialAmount is number && data.initialAmount > 0 &&
+        data.paidAmount is number && data.paidAmount >= 0 &&
+        data.remainingAmount is number && data.remainingAmount >= 0 &&
+        data.currency is string && data.currency.size() <= 8 &&
+        data.reason is string && data.reason.size() <= 160 &&
+        isOptString(data, 'description', 500) &&
+        data.dueDate is string && data.dueDate.size() <= 40 &&
+        data.status in ['PENDING', 'PARTIAL', 'PAID', 'CANCELLED', 'DISPUTED', 'OVERDUE'] &&
+        isOptString(data, 'attachmentName', 160) &&
+        isOptString(data, 'createdByAdminId', 128) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidDebtPayment(data) {
+      return data.keys().hasAll(['id', 'debtId', 'userId', 'amount', 'currency', 'reference', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'debtId', 'userId', 'amount', 'currency', 'reference', 'note', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.debtId) &&
+        isValidId(data.userId) &&
+        data.amount is number && data.amount > 0 &&
+        data.currency is string && data.currency.size() <= 8 &&
+        data.reference is string && data.reference.size() <= 64 &&
+        isOptString(data, 'note', 240) &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidKycSubmission(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userName', 'documentType', 'documentNumber',
+          'country', 'selfieAttached', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userName', 'documentType', 'documentNumber',
+          'country', 'selfieAttached', 'hasFrontPhoto', 'hasBackPhoto', 'hasSelfiePhoto',
+          'documentFrontName', 'documentBackName', 'selfieName',
+          'notes', 'status', 'reviewNotes', 'reviewedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() <= 120 &&
+        data.documentType in ['CNI', 'PASSPORT', 'PERMIT'] &&
+        data.documentNumber is string && data.documentNumber.size() >= 3 && data.documentNumber.size() <= 64 &&
+        data.country is string && data.country.size() <= 8 &&
+        data.selfieAttached is bool &&
+        (!('hasFrontPhoto' in data) || data.hasFrontPhoto is bool) &&
+        (!('hasBackPhoto' in data) || data.hasBackPhoto is bool) &&
+        (!('hasSelfiePhoto' in data) || data.hasSelfiePhoto is bool) &&
+        isOptString(data, 'documentFrontName', 120) &&
+        isOptString(data, 'documentBackName', 120) &&
+        isOptString(data, 'selfieName', 120) &&
+        isOptString(data, 'notes', 500) &&
+        data.status in ['UNVERIFIED', 'PENDING', 'VERIFIED', 'REJECTED', 'MORE_INFO'] &&
+        isOptString(data, 'reviewNotes', 500) &&
+        isOptString(data, 'reviewedBy', 128) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidKycPhoto(data) {
+      return data.keys().hasAll([
+          'id', 'submissionId', 'userId', 'label', 'mimeType', 'dataUrl', 'sizeBytes', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'submissionId', 'userId', 'label', 'mimeType', 'dataUrl', 'sizeBytes', 'createdAt'
+        ]) &&
+        data.id in ['front', 'back', 'selfie'] &&
+        isValidId(data.submissionId) &&
+        isValidId(data.userId) &&
+        data.label is string && data.label.size() >= 1 && data.label.size() <= 80 &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 240000 &&
+        data.dataUrl.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        data.sizeBytes is number && data.sizeBytes > 0 && data.sizeBytes <= 240000 &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'userId', 'category', 'title', 'message', 'read', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'category', 'title', 'message', 'read', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.category in ['TRANSACTION', 'SECURITY', 'PAYMENT', 'DEBT', 'KYC', 'SYSTEM'] &&
+        data.title is string && data.title.size() <= 140 &&
+        data.message is string && data.message.size() <= 400 &&
+        data.read is bool &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidSupportTicket(data) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'category', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'userName', 'userEmail', 'category', 'subject', 'message', 'attachmentName', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userName is string && data.userName.size() <= 120 &&
+        isOptString(data, 'userEmail', 160) &&
+        data.category is string && data.category.size() <= 64 &&
+        data.subject is string && data.subject.size() <= 160 &&
+        data.message is string && data.message.size() <= 2000 &&
+        isOptString(data, 'attachmentName', 160) &&
+        data.status in ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'] &&
+        isOptString(data, 'adminReply', 2000) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidUserSession(data) {
+      return data.keys().hasAll(['id', 'userId', 'deviceName', 'browser', 'active', 'lastActiveAt', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'deviceName', 'browser', 'ipAddress', 'country', 'active', 'lastActiveAt', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.deviceName is string && data.deviceName.size() <= 120 &&
+        data.browser is string && data.browser.size() <= 80 &&
+        isOptString(data, 'ipAddress', 64) &&
+        isOptString(data, 'country', 64) &&
+        data.active is bool &&
+        data.lastActiveAt is string && data.lastActiveAt.size() <= 40 &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidCountry(data) {
+      return data.keys().hasAll(['code', 'name', 'currencyCode', 'currencyName', 'dialCode', 'active', 'minTransfer', 'maxTransfer', 'dailyLimit', 'monthlyLimit']) &&
+        data.keys().hasOnly(['code', 'name', 'currencyCode', 'currencyName', 'dialCode', 'active', 'minTransfer', 'maxTransfer', 'dailyLimit', 'monthlyLimit']) &&
+        isValidId(data.code) &&
+        data.name is string && data.name.size() <= 80 &&
+        data.currencyCode is string && data.currencyCode.size() <= 8 &&
+        data.currencyName is string && data.currencyName.size() <= 64 &&
+        data.dialCode is string && data.dialCode.size() <= 12 &&
+        data.active is bool &&
+        data.minTransfer is number && data.minTransfer >= 0 &&
+        data.maxTransfer is number && data.maxTransfer >= 0 &&
+        data.dailyLimit is number && data.dailyLimit >= 0 &&
+        data.monthlyLimit is number && data.monthlyLimit >= 0;
+    }
+
+    function isValidCorridor(data) {
+      return data.keys().hasAll(['id', 'fromCountry', 'toCountry', 'fromCurrency', 'toCurrency', 'exchangeRate', 'fixedFee', 'percentFee', 'minFee', 'maxFee', 'active', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'fromCountry', 'toCountry', 'fromCurrency', 'toCurrency', 'exchangeRate', 'fixedFee', 'percentFee', 'minFee', 'maxFee', 'active', 'updatedAt']) &&
+        isValidId(data.id) &&
+        data.fromCountry is string && data.fromCountry.size() <= 8 &&
+        data.toCountry is string && data.toCountry.size() <= 8 &&
+        data.fromCurrency is string && data.fromCurrency.size() <= 8 &&
+        data.toCurrency is string && data.toCurrency.size() <= 8 &&
+        data.exchangeRate is number && data.exchangeRate > 0 &&
+        data.fixedFee is number && data.fixedFee >= 0 &&
+        data.percentFee is number && data.percentFee >= 0 &&
+        data.minFee is number && data.minFee >= 0 &&
+        data.maxFee is number && data.maxFee >= 0 &&
+        data.active is bool &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidRiskAlert(data) {
+      return data.keys().hasAll(['id', 'userId', 'severity', 'ruleTriggered', 'details', 'riskScore', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'userId', 'userName', 'severity', 'ruleTriggered', 'details', 'riskScore', 'status', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        isOptString(data, 'userName', 120) &&
+        data.severity in ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'] &&
+        data.ruleTriggered is string && data.ruleTriggered.size() <= 140 &&
+        data.details is string && data.details.size() <= 400 &&
+        data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100 &&
+        data.status in ['OPEN', 'INVESTIGATING', 'RESOLVED', 'DISMISSED'] &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorId', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'actorId', 'actorEmail', 'actorRole', 'action', 'targetType', 'targetId', 'ipAddress', 'device', 'oldValue', 'newValue', 'reason', 'createdAt']) &&
+        isValidId(data.id) &&
+        isValidId(data.actorId) &&
+        data.actorEmail is string && data.actorEmail.size() <= 160 &&
+        data.actorRole is string && data.actorRole.size() <= 64 &&
+        data.action is string && data.action.size() <= 120 &&
+        data.targetType is string && data.targetType.size() <= 64 &&
+        data.targetId is string && data.targetId.size() <= 128 &&
+        isOptString(data, 'ipAddress', 64) &&
+        isOptString(data, 'device', 120) &&
+        isOptString(data, 'oldValue', 500) &&
+        isOptString(data, 'newValue', 500) &&
+        isOptString(data, 'reason', 300) &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidAdminMember(data) {
+      return data.keys().hasAll(['uid', 'email', 'name', 'role', 'active', 'createdAt']) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'name', 'role', 'active',
+          'feeSharePercent', 'customDepositFeePercent', 'customWithdrawalFeePercent',
+          'createdAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() <= 160 &&
+        data.name is string && data.name.size() <= 120 &&
+        data.role in ['SUPER_ADMIN', 'FINANCE', 'KYC', 'SUPPORT', 'RISK_SECURITY', 'ANALYST'] &&
+        data.active is bool &&
+        isOptPct(data, 'feeSharePercent') &&
+        isOptPct(data, 'customDepositFeePercent') &&
+        isOptPct(data, 'customWithdrawalFeePercent') &&
+        data.createdAt is string && data.createdAt.size() <= 40;
+    }
+
+    function isValidSystemSettings(data) {
+      return data.keys().hasAll(['id', 'maintenanceMode', 'defaultOtpProvider', 'defaultPaymentProvider', 'autoApproveLowRiskWithdrawalLimit', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'id', 'maintenanceMode', 'defaultOtpProvider', 'defaultPaymentProvider',
+          'autoApproveLowRiskWithdrawalLimit', 'withdrawalsGloballyBlocked',
+          'globalWithdrawalBlockedMessage', 'depositProviderFeePercent',
+          'globalDepositFeePercent', 'globalTransferFeePercent',
+          'globalWithdrawalFeePercent', 'globalPaymentLinkFeePercent',
+          'adminTreasuryUid', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.maintenanceMode is bool &&
+        data.defaultOtpProvider is string && data.defaultOtpProvider.size() <= 64 &&
+        data.defaultPaymentProvider is string && data.defaultPaymentProvider.size() <= 64 &&
+        data.autoApproveLowRiskWithdrawalLimit is number && data.autoApproveLowRiskWithdrawalLimit >= 0 &&
+        isOptBool(data, 'withdrawalsGloballyBlocked') &&
+        isOptString(data, 'globalWithdrawalBlockedMessage', 240) &&
+        isOptPct(data, 'depositProviderFeePercent') &&
+        isOptPct(data, 'globalDepositFeePercent') &&
+        isOptPct(data, 'globalTransferFeePercent') &&
+        isOptPct(data, 'globalWithdrawalFeePercent') &&
+        isOptPct(data, 'globalPaymentLinkFeePercent') &&
+        isOptString(data, 'adminTreasuryUid', 128) &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    // Connection Check Document
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+    }
+
+    // Users Collection (PII strictly isolated)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().kycStatus == 'UNVERIFIED' &&
+        incoming().kycLevel == 0 &&
+        incoming().accountStatus == 'ACTIVE' &&
+        incoming().riskScore == 0;
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            incoming().kycStatus == existing().kycStatus &&
+            incoming().kycLevel == existing().kycLevel &&
+            incoming().accountStatus == existing().accountStatus &&
+            incoming().riskScore == existing().riskScore &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'firstName', 'lastName', 'phone', 'country', 'city',
+              'birthDate', 'photoUrl', 'twoFactorEnabled', 'phoneVerified',
+              'payCode', 'unverifiedWithdrawalsCount', 'updatedAt'
+            ]) &&
+            (
+              !incoming().diff(existing()).affectedKeys().hasAny(['unverifiedWithdrawalsCount']) ||
+              (
+                incoming().kycStatus != 'VERIFIED' &&
+                incoming().unverifiedWithdrawalsCount is int &&
+                incoming().unverifiedWithdrawalsCount >= 1 &&
+                incoming().unverifiedWithdrawalsCount <= 2 &&
+                (!('unverifiedWithdrawalsCount' in existing()) || incoming().unverifiedWithdrawalsCount > existing().unverifiedWithdrawalsCount)
+              )
+            )
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // Sanitized P2P & QR Code Payment Directory (Zero PII)
+    match /public_pay_profiles/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidPublicPayProfile(incoming()) &&
+        incoming().uid == userId &&
+        (isOwner(userId) || isAdmin());
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Wallets Collection
+    match /wallets/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidWallet(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().availableBalance == 0 &&
+        incoming().pendingBalance == 0 &&
+        incoming().blockedBalance == 0;
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidWallet(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isOwner(userId) ||
+          isAdmin() ||
+          (
+            userId != request.auth.uid &&
+            incoming().availableBalance > existing().availableBalance &&
+            incoming().pendingBalance == existing().pendingBalance &&
+            incoming().blockedBalance == existing().blockedBalance &&
+            incoming().totalSent == existing().totalSent &&
+            incoming().totalDeposited == existing().totalDeposited &&
+            incoming().totalWithdrawn == existing().totalWithdrawn &&
+            incoming().primaryCurrency == existing().primaryCurrency &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'availableBalance', 'totalReceived', 'totalFees', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Ledger Entries (Strictly Immutable Double-Entry Audit)
+    match /ledger_entries/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(entryId) &&
+        isValidLedgerEntry(incoming()) && (
+          incoming().userId == request.auth.uid ||
+          isAdmin() ||
+          (
+            incoming().entryType == 'CREDIT' &&
+            incoming().accountBucket == 'AVAILABLE' &&
+            incoming().balanceAfter > incoming().balanceBefore
+          )
+        );
+      allow update, delete: if false;
+    }
+
+    // Transactions
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(txId) &&
+        isValidTransaction(incoming()) && (
+          (
+            incoming().userId == request.auth.uid && (
+              incoming().type != 'WITHDRAWAL' ||
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.kycStatus == 'VERIFIED' ||
+              !('unverifiedWithdrawalsCount' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.unverifiedWithdrawalsCount < 2
+            )
+          ) ||
+          isAdmin() ||
+          (
+            'relatedUserId' in incoming() &&
+            incoming().relatedUserId == request.auth.uid &&
+            incoming().status == 'COMPLETED' &&
+            incoming().type in ['TRANSFER', 'DEBT_REPAYMENT', 'DEPOSIT']
+          )
+        );
+      allow update: if isSignedIn() &&
+        isValidId(txId) &&
+        isValidTransaction(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status == 'PENDING' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Beneficiaries
+    match /beneficiaries/{beneficiaryId} {
+      allow get: if isValidId(beneficiaryId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(beneficiaryId) &&
+        isValidBeneficiary(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() &&
+        isValidId(beneficiaryId) &&
+        isValidBeneficiary(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'firstName', 'lastName', 'phone', 'country', 'currency', 'receptionAccount', 'channel'
+        ]);
+      allow delete: if isSignedIn() && isValidId(beneficiaryId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Payment Links
+    match /payment_links/{linkId} {
+      allow get: if isValidId(linkId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(linkId) &&
+        isValidPaymentLink(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() &&
+        isValidId(linkId) &&
+        isValidPaymentLink(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().token == existing().token &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'status', 'expiresAt', 'visits', 'clicks',
+              'paymentsCount', 'successfulPayments', 'failedPayments',
+              'pendingPayments', 'totalCollected', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isSignedIn() && isValidId(linkId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Sanitized Public Payment Links (Get by exact token only, never list)
+    match /public_payment_links/{token} {
+      allow get: if isValidId(token);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(token) &&
+        isValidPublicPaymentLink(incoming()) &&
+        incoming().sellerId == request.auth.uid;
+      allow update: if isSignedIn() &&
+        isValidId(token) &&
+        isValidPublicPaymentLink(incoming()) &&
+        incoming().sellerId == existing().sellerId &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (existing().sellerId == request.auth.uid &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'status', 'expiresAt']))
+        );
+      allow delete: if isSignedIn() && isValidId(token) && (existing().sellerId == request.auth.uid || isAdmin());
+    }
+
+    // Payment Link Payments
+    match /payment_link_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().sellerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.sellerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(paymentId) &&
+        isValidPaymentLinkPayment(incoming()) &&
+        exists(/databases/$(database)/documents/public_payment_links/$(incoming().token));
+      allow update, delete: if false;
+    }
+
+    // Debts
+    match /debts/{debtId} {
+      allow get: if isValidId(debtId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isAdmin() && isValidId(debtId) && isValidDebt(incoming());
+      allow update: if isSignedIn() &&
+        isValidId(debtId) &&
+        isValidDebt(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().initialAmount == existing().initialAmount &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (
+            existing().userId == request.auth.uid &&
+            existing().status in ['PENDING', 'PARTIAL', 'OVERDUE'] &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'remainingAmount', 'status', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // Debt Payments
+    match /debt_payments/{paymentId} {
+      allow get: if isValidId(paymentId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(paymentId) &&
+        isValidDebtPayment(incoming()) &&
+        (incoming().userId == request.auth.uid || isAdmin());
+      allow update, delete: if false;
+    }
+
+    // KYC Submissions
+    match /kyc_submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(submissionId) &&
+        isValidKycSubmission(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDING';
+      allow update: if isAdmin() &&
+        isValidId(submissionId) &&
+        isValidKycSubmission(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+
+      match /photos/{photoId} {
+        allow get: if isValidId(submissionId) &&
+          photoId in ['front', 'back', 'selfie'] &&
+          isSignedIn() && (
+            get(/databases/$(database)/documents/kyc_submissions/$(submissionId)).data.userId == request.auth.uid ||
+            isAdmin()
+          );
+        allow list: if isValidId(submissionId) &&
+          isSignedIn() && (
+            get(/databases/$(database)/documents/kyc_submissions/$(submissionId)).data.userId == request.auth.uid ||
+            isAdmin()
+          );
+        allow create: if isSignedIn() &&
+          isValidId(submissionId) &&
+          photoId in ['front', 'back', 'selfie'] &&
+          isValidKycPhoto(incoming()) &&
+          incoming().id == photoId &&
+          incoming().submissionId == submissionId &&
+          incoming().userId == request.auth.uid &&
+          getAfter(/databases/$(database)/documents/kyc_submissions/$(submissionId)).data.userId == request.auth.uid;
+        allow update, delete: if false;
+      }
+    }
+
+    // Notifications
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        (incoming().userId == request.auth.uid || isAdmin() || incoming().category in ['TRANSACTION', 'PAYMENT', 'DEBT']);
+      allow update: if isSignedIn() &&
+        isValidId(notificationId) &&
+        isValidNotification(incoming()) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isSignedIn() && isValidId(notificationId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Support Tickets
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'OPEN';
+      allow update: if isAdmin() &&
+        isValidId(ticketId) &&
+        isValidSupportTicket(incoming()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // User Sessions
+    match /user_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() &&
+        isValidId(sessionId) &&
+        isValidUserSession(incoming()) &&
+        incoming().userId == request.auth.uid;
+      allow update: if isSignedIn() &&
+        isValidId(sessionId) &&
+        isValidUserSession(incoming()) &&
+        (existing().userId == request.auth.uid || isAdmin()) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['active', 'lastActiveAt']);
+      allow delete: if isSignedIn() && isValidId(sessionId) && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // Countries (Publicly Readable Catalog, Admin Managed)
+    match /countries/{countryCode} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(countryCode) && isValidCountry(incoming());
+      allow delete: if isAdmin() && isValidId(countryCode);
+    }
+
+    // Corridors & Exchange Rates (Publicly Readable Catalog, Admin Managed)
+    match /corridors/{corridorId} {
+      allow get, list: if true;
+      allow create, update: if isAdmin() && isValidId(corridorId) && isValidCorridor(incoming());
+      allow delete: if isAdmin() && isValidId(corridorId);
+    }
+
+    // Risk Alerts (Admin Only)
+    match /risk_alerts/{alertId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(alertId) && isValidRiskAlert(incoming()) && (incoming().userId == request.auth.uid || isAdmin());
+      allow update: if isAdmin() && isValidId(alertId) && isValidRiskAlert(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    // Audit Logs (Append-Only, Admin Readable)
+    match /audit_logs/{logId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn() && isValidId(logId) && isValidAuditLog(incoming()) && (incoming().actorId == request.auth.uid || isAdmin());
+      allow update, delete: if false;
+    }
+
+    // Admins Registry (Admin Only)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(adminId) && isValidAdminMember(incoming());
+      allow delete: if isAdmin() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+
+    // System Settings (Admin Only)
+    match /system_settings/{settingId} {
+      allow get: if isValidId(settingId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(settingId) && isValidSystemSettings(incoming());
+      allow delete: if false;
+    }
+  }
+}
