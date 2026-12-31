@@ -15,9 +15,16 @@ import { paymentHttpRequest } from './proxyFetch.ts';
 
 const WEBHOOK_TOLERANCE_SECONDS = 300;
 
+function scrubPotentialSecrets(text: string): string {
+  return text
+    .replace(/\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9_\-]{6,}/gi, '[REDACTED_KEY]')
+    .replace(/\bwhsec_[A-Za-z0-9_\-]{6,}/gi, '[REDACTED_SECRET]')
+    .replace(/\bBearer\s+[A-Za-z0-9._\-]{8,}/gi, 'Bearer [REDACTED]');
+}
+
 export function extractSafeErrorMessage(rawText: string): string {
   if (!rawText) return '';
-  const clean = (s: string) => s.replace(/[\r\n\t]+/g, ' ').trim();
+  const clean = (s: string) => scrubPotentialSecrets(s.replace(/[\r\n\t]+/g, ' ').trim());
   try {
     const parsed = JSON.parse(rawText) as Record<string, unknown>;
     const parts: string[] = [];
@@ -41,6 +48,8 @@ export function extractSafeErrorMessage(rawText: string): string {
       }
       if (Array.isArray(errObj.non_field_errors) && errObj.non_field_errors.length > 0) {
         parts.push(clean(errObj.non_field_errors.map(String).join(', ')));
+      } else if (typeof errObj.non_field_errors === 'string' && errObj.non_field_errors.trim()) {
+        parts.push(clean(errObj.non_field_errors));
       }
       if (errObj.details && typeof errObj.details === 'object') {
         const detailEntries = Object.entries(errObj.details as Record<string, unknown>)
@@ -65,7 +74,7 @@ export function extractSafeErrorMessage(rawText: string): string {
     }
 
     if (parts.length === 0) {
-      for (const key of ['detail', 'message', 'error', 'description']) {
+      for (const key of ['detail', 'non_field_errors', 'message', 'error', 'description']) {
         const val = parsed[key];
         if (typeof val === 'string' && val.trim()) {
           parts.push(clean(val));
@@ -80,10 +89,14 @@ export function extractSafeErrorMessage(rawText: string): string {
 
     if (parts.length === 0 && parsed.data && typeof parsed.data === 'object') {
       const dataObj = parsed.data as Record<string, unknown>;
-      for (const key of ['message', 'detail', 'error']) {
+      for (const key of ['detail', 'non_field_errors', 'message', 'error']) {
         const val = dataObj[key];
         if (typeof val === 'string' && val.trim()) {
           parts.push(clean(val));
+          break;
+        }
+        if (Array.isArray(val) && val.length > 0) {
+          parts.push(clean(val.map(String).join(', ')));
           break;
         }
       }
@@ -343,6 +356,9 @@ export class BridgePayProvider implements PaymentProviderInterface {
       configured: bp.isConfigured,
       isLiveReady: bp.isLiveReady,
       apiKeyMode: bp.apiKeyMode,
+      apiKeyFormatValid: bp.apiKeyFormatValid,
+      apiKeyHasWhitespace: bp.apiKeyHasWhitespace,
+      apiKeyHasNonAscii: bp.apiKeyHasNonAscii,
       keyModeMismatch: bp.keyModeMismatch,
       webhookSecretConfigured: bp.isWebhookSecretConfigured,
       proxyConfigured: bp.isProxyConfigured,
@@ -469,7 +485,6 @@ export class BridgePayProvider implements PaymentProviderInterface {
     env: string;
     isLiveReady: boolean;
     apiKeyMode: string;
-    apiKeyLength: number;
     apiKeyFormatValid: boolean;
     apiKeyHasWhitespace: boolean;
     apiKeyHasNonAscii: boolean;
@@ -485,7 +500,6 @@ export class BridgePayProvider implements PaymentProviderInterface {
       env: current.env,
       isLiveReady: current.isLiveReady,
       apiKeyMode: current.apiKeyMode,
-      apiKeyLength: current.apiKey.length,
       apiKeyFormatValid: current.apiKeyFormatValid,
       apiKeyHasWhitespace: current.apiKeyHasWhitespace,
       apiKeyHasNonAscii: current.apiKeyHasNonAscii,
@@ -716,7 +730,8 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
     if (!res.ok) {
       const detail = extractSafeErrorMessage(res.rawText);
-      console.warn('[BRIDGE PAY] Verification failed:', { status: res.status, ref: providerReference, detail });
+      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'verify_failed') : 'verify_failed';
+      console.warn('[BRIDGE PAY] Verification failed:', { status: res.status, ref: providerReference, detail: safeDetail });
       throw new ProviderGatewayError(
         'Vérification de la transaction momentanément indisponible. Réessayez dans quelques secondes.',
         res.status >= 400 && res.status < 500 ? 400 : 502,
@@ -885,10 +900,10 @@ export class BridgePayProvider implements PaymentProviderInterface {
       }
       if (res.status === 403) {
         throw new ProviderGatewayError(
-          'Les retraits automatiques ne sont pas encore activés sur votre espace (vérifiez les droits PAYOUT et la liste blanche IP).',
+          'Les retraits automatiques ne sont pas autorisés pour cette clé ou cette adresse IP (vérifiez les permissions PAYOUT et la liste blanche IP).',
           403,
           res.status,
-          'PAYOUT_AUTH_ERROR',
+          'PAYOUT_PERMISSION_ERROR',
         );
       }
       if (res.status === 400 || res.status === 422) {
@@ -970,7 +985,8 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
     if (!res.ok) {
       const detail = extractSafeErrorMessage(res.rawText);
-      console.warn(`[BRIDGE PAY] Payout verification rejected (${res.status}) ref=${providerReference}: ${detail || 'verify_failed'}`);
+      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'verify_failed') : 'verify_failed';
+      console.warn(`[BRIDGE PAY] Payout verification rejected (${res.status}) ref=${providerReference}: ${safeDetail}`);
       throw new ProviderGatewayError(
         'Vérification du retrait momentanément indisponible. Réessayez dans quelques secondes.',
         res.status >= 400 && res.status < 500 ? 400 : 502,

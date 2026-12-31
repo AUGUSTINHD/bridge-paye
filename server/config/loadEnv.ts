@@ -366,8 +366,10 @@ export function loadProjectEnv(options?: {
   }
 
   // Atomic swap on force reload: ONLY remove old dotenv-sourced keys if at least one .env file
-  // was successfully read and parsed. Never wipe live process.env secrets on a transient read/EACCES/missing-file window.
-  const canSafelyReplaceDotenvKeys = result.loadedFilesCount > 0;
+  // was successfully read and parsed without any read/permission error. Never wipe live process.env
+  // secrets on a transient read/EACCES/missing-file window.
+  const canSafelyReplaceDotenvKeys =
+    result.loadedFilesCount > 0 && !result.parseError && !result.envFilePermissionError;
 
   if (!isCustomTarget && options?.force && canSafelyReplaceDotenvKeys) {
     for (const prevKey of Array.from(dotenvLoadedKeys)) {

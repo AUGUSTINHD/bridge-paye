@@ -584,8 +584,8 @@ async function main() {
     }
   });
 
-  // 14. SasPay DRF error.detail / non_field_errors extraction (prevents masking real 401 reason as upstream_error)
-  await test('extractSafeErrorMessage extracts SasPay nested error.detail and non_field_errors', () => {
+  // 14. SasPay DRF error.detail / non_field_errors / data.detail extraction & secret scrubbing
+  await test('extractSafeErrorMessage extracts SasPay nested error.detail, non_field_errors, data.detail, and scrubs secrets', () => {
     assert.equal(
       extractSafeErrorMessage('{"success":false,"error":{"detail":"Clé API invalide."},"code":401}'),
       'Clé API invalide.',
@@ -601,9 +601,18 @@ async function main() {
       'IP non autorisée',
     );
     assert.equal(
-      extractSafeErrorMessage('{"success":false,"data":{"detail":"Compte marchand suspendu"}}'),
+      extractSafeErrorMessage('{"non_field_errors":["Montant hors limites"]}'),
+      'Montant hors limites',
+    );
+    assert.equal(
+      extractSafeErrorMessage('{"success":false,"data":{"detail":["Compte marchand suspendu"]}}'),
       'Compte marchand suspendu',
     );
+    const scrubbed = extractSafeErrorMessage(
+      '{"error":{"detail":"Invalid token Bearer sk_live_secretvalue123456 and whsec_abc123456789"}}',
+    );
+    assert.ok(!scrubbed.includes('sk_live_secretvalue123456'), `Leaked key: ${scrubbed}`);
+    assert.ok(!scrubbed.includes('whsec_abc123456789'), `Leaked webhook secret: ${scrubbed}`);
     assert.equal(extractSafeErrorMessage('<html><body>502 Bad Gateway</body></html>'), '');
   });
 

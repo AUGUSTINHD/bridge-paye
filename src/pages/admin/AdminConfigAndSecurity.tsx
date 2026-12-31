@@ -497,7 +497,6 @@ export const AdminProvidersAndWebhooksPage: React.FC<{ mode: 'providers' | 'webh
   const [bridgePayTestResult, setBridgePayTestResult] = useState<{
     ok: boolean;
     message: string;
-    apiKeyLength?: number;
     webhookSecretConfigured?: boolean;
   } | null>(null);
   const [testingBridgePayWebhook, setTestingBridgePayWebhook] = useState(false);
@@ -608,7 +607,6 @@ export const AdminProvidersAndWebhooksPage: React.FC<{ mode: 'providers' | 'webh
       setBridgePayTestResult({
         ok: Boolean(data.ok),
         message: String(data.message || data.error || 'Résultat indisponible.'),
-        apiKeyLength: typeof data.apiKeyLength === 'number' ? data.apiKeyLength : undefined,
         webhookSecretConfigured: Boolean(data.webhookSecretConfigured),
       });
     } catch {

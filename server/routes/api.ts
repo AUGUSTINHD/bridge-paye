@@ -231,6 +231,8 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
       liveReady: cfg.bridgePay.isLiveReady,
       apiKeyMode: cfg.bridgePay.apiKeyMode,
       apiKeyFormatValid: cfg.bridgePay.apiKeyFormatValid,
+      apiKeyHasWhitespace: cfg.bridgePay.apiKeyHasWhitespace,
+      apiKeyHasNonAscii: cfg.bridgePay.apiKeyHasNonAscii,
       keyModeMismatch: cfg.bridgePay.keyModeMismatch,
       urlModeMismatch: cfg.bridgePay.urlModeMismatch,
       webhookSecretConfigured: cfg.bridgePay.isWebhookSecretConfigured,

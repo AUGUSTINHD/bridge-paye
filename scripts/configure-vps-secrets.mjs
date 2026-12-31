@@ -436,7 +436,6 @@ async function runReadOnlyAuthProbe(targetEnvPath) {
   console.log(`- Endpoint cible           : ${apiUrl}`);
   console.log(`- BRIDGE_PAY_API_KEY       : ${apiKey ? 'PRESENT' : 'MISSING'}`);
   console.log(`- Type de préfixe          : ${apiKeyMode}`);
-  console.log(`- Longueur de la clé       : ${apiKey.length} caractères`);
   console.log(`- Format valide (ASCII)    : ${apiKeyFormatValid ? 'OUI' : 'NON'}`);
   console.log(`- Espaces internes         : ${apiKeyHasWhitespace ? 'OUI (CORROMPUE)' : 'NON'}`);
   console.log(`- Caractères non-ASCII     : ${apiKeyHasNonAscii ? 'OUI (CORROMPUE)' : 'NON'}`);
