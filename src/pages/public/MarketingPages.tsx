@@ -50,20 +50,23 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
     }
   };
 
+  const surfaceCard =
+    'bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[20px] shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none';
+
   if (page === 'about') {
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-12 space-y-10">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-8 items-center">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-14 space-y-12">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-10 items-center">
           <div>
-            <p className="text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 mb-2">À propos de BRIDGE</p>
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] tracking-tight">
+            <p className="text-xs font-semibold text-[#1D63ED] dark:text-blue-400 mb-2.5">À propos de BRIDGE</p>
+            <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#0B1F3A] dark:text-slate-100 tracking-tight leading-tight">
               Construire les ponts financiers de l’Afrique moderne
             </h1>
-            <p className="mt-4 text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] leading-relaxed">
+            <p className="mt-4 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
               BRIDGE est née d’un constat simple : transférer de la valeur entre les zones CEMAC, UEMOA et les économies anglophones reste inutilement lent et fragmenté. Notre plateforme unifie dépôts, transferts, retraits et liens d’encaissement QR sur une infrastructure auditée.
             </p>
           </div>
-          <div className="rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F]">
+          <div className="rounded-[22px] overflow-hidden border border-slate-200/75 dark:border-slate-800 shadow-[0_10px_30px_rgba(11,31,58,0.07)]">
             <img
               src="/src/assets/images/about_africa_corridors_1797195522686.jpg"
               alt="Infrastructure financière africaine BRIDGE"
@@ -74,21 +77,21 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6">
-            <h3 className="font-display text-lg font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">Transparence tarifaire</h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+          <div className={`${surfaceCard} p-6`}>
+            <h3 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">Transparence tarifaire</h3>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               Les frais fixes, pourcentages et taux de change sont affichés avant toute confirmation OTP.
             </p>
           </div>
-          <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6">
-            <h3 className="font-display text-lg font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">Traçabilité comptable</h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+          <div className={`${surfaceCard} p-6`}>
+            <h3 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">Traçabilité comptable</h3>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               Chaque mouvement génère des écritures équilibrées dans notre registre grand livre inaltérable.
             </p>
           </div>
-          <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6">
-            <h3 className="font-display text-lg font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">Architecture ouverte</h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+          <div className={`${surfaceCard} p-6`}>
+            <h3 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">Architecture ouverte</h3>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               Prête pour l’intégration de prestataires Mobile Money, cartes bancaires et API de paiement tierces.
             </p>
           </div>
@@ -121,20 +124,20 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
       },
     ];
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-12">
-        <h1 className="font-display text-3xl sm:text-4xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-14">
+        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#0B1F3A] dark:text-slate-100">
           Comment fonctionne BRIDGE
         </h1>
-        <p className="mt-3 text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] max-w-2xl">
+        <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
           Quatre étapes simples et sécurisées pour gérer vos flux financiers transfrontaliers.
         </p>
 
         <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6">
           {steps.map((step) => (
-            <div key={step.num} className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6">
-              <span className="font-mono text-xs font-bold text-[#1D4ED8] dark:text-blue-400 night:text-blue-400">{step.num}</span>
-              <h3 className="mt-2 font-display text-xl font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">{step.title}</h3>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] leading-relaxed">{step.desc}</p>
+            <div key={step.num} className={`${surfaceCard} p-6 sm:p-7`}>
+              <span className="font-mono text-xs font-semibold text-[#1D63ED] dark:text-blue-400">{step.num}</span>
+              <h3 className="mt-2 font-display text-lg font-semibold text-[#0B1F3A] dark:text-slate-100">{step.title}</h3>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{step.desc}</p>
             </div>
           ))}
         </div>
@@ -143,7 +146,7 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
           <button
             type="button"
             onClick={() => onNavigate('/register')}
-            className="px-5 py-2.5 text-sm font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] dark:hover:bg-blue-500 night:bg-[#1D63ED] night:hover:bg-blue-500 text-white rounded-lg hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+            className="px-6 py-3 text-sm font-semibold bg-[#1D63ED] hover:bg-[#0B1F3A] dark:hover:bg-blue-500 text-white rounded-[14px] transition-colors cursor-pointer"
           >
             Ouvrir un compte BRIDGE
           </button>
@@ -154,47 +157,47 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
 
   if (page === 'countries') {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
-        <div className="flex items-center gap-2 text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 text-xs font-semibold mb-2">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+        <div className="flex items-center gap-2 text-[#1D63ED] dark:text-blue-400 text-xs font-semibold mb-2">
           <Globe className="w-4 h-4" />
           <span>Couverture africaine</span>
         </div>
-        <h1 className="font-display text-3xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+        <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">
           Pays, devises et limites disponibles
         </h1>
-        <p className="mt-2 text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
           Liste des juridictions supportées par BRIDGE et leurs plafonds standards.
         </p>
 
-        <div className="mt-8 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl overflow-x-auto">
+        <div className={`mt-8 ${surfaceCard} overflow-x-auto`}>
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+            <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-200/75 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
               <tr>
-                <th className="px-4 py-3">Pays</th>
-                <th className="px-4 py-3">Indicatif</th>
-                <th className="px-4 py-3">Devise</th>
-                <th className="px-4 py-3 text-right">Transfert Min</th>
-                <th className="px-4 py-3 text-right">Limite Journalière</th>
-                <th className="px-4 py-3 text-right">Limite Mensuelle</th>
+                <th className="px-5 py-3.5">Pays</th>
+                <th className="px-5 py-3.5">Indicatif</th>
+                <th className="px-5 py-3.5">Devise</th>
+                <th className="px-5 py-3.5 text-right">Transfert Min</th>
+                <th className="px-5 py-3.5 text-right">Limite Journalière</th>
+                <th className="px-5 py-3.5 text-right">Limite Mensuelle</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 night:divide-[#1E2E4F]">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {DEFAULT_COUNTRIES.map((c) => (
-                <tr key={c.code} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 night:hover:bg-[#101A33]">
-                  <td className="px-4 py-3 font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                <tr key={c.code} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                  <td className="px-5 py-3.5 font-semibold text-[#0B1F3A] dark:text-slate-100">
                     {c.name} ({c.code})
                   </td>
-                  <td className="px-4 py-3 font-mono text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]">{c.dialCode}</td>
-                  <td className="px-4 py-3 text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">
+                  <td className="px-5 py-3.5 font-mono text-slate-500 dark:text-slate-400">{c.dialCode}</td>
+                  <td className="px-5 py-3.5 text-slate-600 dark:text-slate-300">
                     {c.currencyCode} · {c.currencyName}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF]">
+                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">
                     {formatMoney(c.minTransfer, c.currencyCode)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF]">
+                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">
                     {formatMoney(c.dailyLimit, c.currencyCode)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF]">
+                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">
                     {formatMoney(c.monthlyLimit, c.currencyCode)}
                   </td>
                 </tr>
@@ -208,37 +211,37 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
 
   if (page === 'pricing') {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-12">
-        <h1 className="font-display text-3xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14">
+        <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">
           Tarifs et grilles de corridors
         </h1>
-        <p className="mt-2 text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
           Frais clairs sans surcoût caché. Les conditions exactes sont affichées avant chaque confirmation.
         </p>
 
-        <div className="mt-8 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl overflow-x-auto">
+        <div className={`mt-8 ${surfaceCard} overflow-x-auto`}>
           <table className="w-full text-left text-sm">
-            <thead className="bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+            <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-200/75 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
               <tr>
-                <th className="px-4 py-3">Corridor</th>
-                <th className="px-4 py-3 text-right">Taux de change</th>
-                <th className="px-4 py-3 text-right">Frais fixe</th>
-                <th className="px-4 py-3 text-right">Pourcentage</th>
-                <th className="px-4 py-3 text-right">Plancher / Plafond</th>
+                <th className="px-5 py-3.5">Corridor</th>
+                <th className="px-5 py-3.5 text-right">Taux de change</th>
+                <th className="px-5 py-3.5 text-right">Frais fixe</th>
+                <th className="px-5 py-3.5 text-right">Pourcentage</th>
+                <th className="px-5 py-3.5 text-right">Plancher / Plafond</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-200 dark:divide-slate-800 night:divide-[#1E2E4F]">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {DEFAULT_CORRIDORS.map((cor) => (
-                <tr key={cor.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/60 night:hover:bg-[#101A33]">
-                  <td className="px-4 py-3 font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                <tr key={cor.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
+                  <td className="px-5 py-3.5 font-semibold text-[#0B1F3A] dark:text-slate-100">
                     {cor.fromCountry} ({cor.fromCurrency}) → {cor.toCountry} ({cor.toCurrency})
                   </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF]">{cor.exchangeRate}</td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF]">
+                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">{cor.exchangeRate}</td>
+                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">
                     {formatMoney(cor.fixedFee, cor.fromCurrency)}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF]">{cor.percentFee}%</td>
-                  <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]">
+                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">{cor.percentFee}%</td>
+                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
                     {formatMoney(cor.minFee, cor.fromCurrency)} / {formatMoney(cor.maxFee, cor.fromCurrency)}
                   </td>
                 </tr>
@@ -270,19 +273,19 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
       },
     ];
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
-        <div className="flex items-center gap-2 text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 text-xs font-semibold mb-2">
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-14">
+        <div className="flex items-center gap-2 text-[#1D63ED] dark:text-blue-400 text-xs font-semibold mb-2">
           <HelpCircle className="w-4 h-4" />
           <span>Centre d’aide</span>
         </div>
-        <h1 className="font-display text-3xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+        <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">
           Questions fréquentes (FAQ)
         </h1>
         <div className="mt-8 space-y-4">
           {faqs.map((item) => (
-            <div key={item.q} className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6">
-              <h3 className="font-display text-lg font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">{item.q}</h3>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] leading-relaxed">{item.a}</p>
+            <div key={item.q} className={`${surfaceCard} p-6`}>
+              <h3 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">{item.q}</h3>
+              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{item.a}</p>
             </div>
           ))}
         </div>
@@ -291,19 +294,21 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
   }
 
   if (page === 'contact') {
+    const fieldClass =
+      'w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 rounded-[12px] focus:bg-white dark:focus:bg-[#111829]';
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12">
-        <h1 className="font-display text-3xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14">
+        <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">
           Contacter l’équipe BRIDGE
         </h1>
-        <p className="mt-2 text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
           Une question commerciale, technique ou liée à la conformité ? Écrivez-nous directement.
         </p>
 
-        <form onSubmit={handleContactSubmit} className="mt-8 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6 space-y-4">
+        <form onSubmit={handleContactSubmit} className={`mt-8 ${surfaceCard} p-6 sm:p-8 space-y-4`}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="contact-name" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
+              <label htmlFor="contact-name" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                 Nom complet
               </label>
               <input
@@ -312,11 +317,11 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
                 required
                 value={contactForm.name}
                 onChange={(e) => setContactForm({ ...contactForm, name: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+                className={fieldClass}
               />
             </div>
             <div>
-              <label htmlFor="contact-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
+              <label htmlFor="contact-email" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                 Adresse e-mail
               </label>
               <input
@@ -325,13 +330,13 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
                 required
                 value={contactForm.email}
                 onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+                className={fieldClass}
               />
             </div>
           </div>
 
           <div>
-            <label htmlFor="contact-subject" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
+            <label htmlFor="contact-subject" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
               Objet
             </label>
             <input
@@ -340,12 +345,12 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
               required
               value={contactForm.subject}
               onChange={(e) => setContactForm({ ...contactForm, subject: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+              className={fieldClass}
             />
           </div>
 
           <div>
-            <label htmlFor="contact-message" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
+            <label htmlFor="contact-message" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
               Message (minimum 10 caractères)
             </label>
             <textarea
@@ -354,17 +359,17 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
               required
               value={contactForm.message}
               onChange={(e) => setContactForm({ ...contactForm, message: e.target.value })}
-              className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg focus:outline-none focus:ring-2 focus:ring-[#1D4ED8]"
+              className={fieldClass}
             />
           </div>
 
           {contactState.error && (
-            <p className="text-xs font-medium text-red-700 dark:text-red-300 night:text-red-300 bg-red-50 dark:bg-red-950/40 night:bg-red-950/40 border border-red-200 dark:border-red-800 night:border-red-800 rounded-lg px-3 py-2">
+            <p className="text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-[12px] px-3.5 py-2.5">
               {contactState.error}
             </p>
           )}
           {contactState.ref && (
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 night:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 night:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 night:border-emerald-800 rounded-lg px-3 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-[12px] px-3.5 py-2.5">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Message enregistré sous la référence {contactState.ref}.</span>
             </div>
@@ -373,7 +378,7 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
           <button
             type="submit"
             disabled={contactState.loading}
-            className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] dark:hover:bg-blue-500 night:bg-[#1D63ED] night:hover:bg-blue-500 text-white rounded-lg hover:bg-[#1D4ED8] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold bg-[#1D63ED] hover:bg-[#0B1F3A] dark:hover:bg-blue-500 text-white rounded-[12px] transition-colors cursor-pointer"
           >
             <Send className="w-4 h-4" />
             {contactState.loading ? 'Envoi en cours...' : 'Envoyer le message'}
@@ -440,17 +445,17 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
 
   const legal = legalTitles[page] || legalTitles.terms;
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-12">
-      <div className="flex items-center gap-2 text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 text-xs font-semibold mb-2">
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-14">
+      <div className="flex items-center gap-2 text-[#1D63ED] dark:text-blue-400 text-xs font-semibold mb-2">
         <Shield className="w-4 h-4" />
         <span>Document réglementaire</span>
       </div>
-      <h1 className="font-display text-3xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">{legal.title}</h1>
-      <div className="mt-8 space-y-6 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6 sm:p-8">
+      <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">{legal.title}</h1>
+      <div className={`mt-8 space-y-6 ${surfaceCard} p-6 sm:p-8`}>
         {legal.sections.map((sec) => (
           <div key={sec.h}>
-            <h2 className="font-display text-lg font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">{sec.h}</h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] leading-relaxed">{sec.p}</p>
+            <h2 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">{sec.h}</h2>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{sec.p}</p>
           </div>
         ))}
       </div>

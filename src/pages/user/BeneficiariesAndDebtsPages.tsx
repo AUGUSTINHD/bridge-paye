@@ -157,7 +157,7 @@ export const BeneficiariesPage: React.FC<BeneficiariesPageProps> = ({
               setEditingId(null);
               setShowForm((p) => !p);
             }}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>{showForm ? 'Fermer le formulaire' : 'Ajouter un bénéficiaire'}</span>
@@ -308,7 +308,7 @@ export const BeneficiariesPage: React.FC<BeneficiariesPageProps> = ({
           <select
             value={countryFilter}
             onChange={(e) => setCountryFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+            className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
           >
             <option value="ALL">Tous les pays</option>
             {DEFAULT_COUNTRIES.map((c) => (
@@ -334,7 +334,7 @@ export const BeneficiariesPage: React.FC<BeneficiariesPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowForm(true)}
-                  className="px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl cursor-pointer"
+                  className="px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] cursor-pointer"
                 >
                   Ajouter mon premier bénéficiaire
                 </button>
@@ -344,7 +344,7 @@ export const BeneficiariesPage: React.FC<BeneficiariesPageProps> = ({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50/90 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+              <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                 <tr>
                   <th className="px-4 py-3">Nom complet</th>
                   <th className="px-4 py-3">Téléphone</th>
@@ -587,7 +587,7 @@ export const DebtsPage: React.FC<DebtsPageProps> = ({ debts }) => {
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+            className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
           >
             <option value="ALL">Tous les statuts</option>
             <option value="PENDING">En attente</option>
@@ -611,7 +611,7 @@ export const DebtsPage: React.FC<DebtsPageProps> = ({ debts }) => {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50/90 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+              <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                 <tr>
                   <th className="px-4 py-3">Référence / Motif</th>
                   <th className="px-4 py-3 text-right">Initial</th>

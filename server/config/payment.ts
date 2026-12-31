@@ -1,4 +1,9 @@
-import { getEnvVarSource, type EnvValueSource } from './loadEnv.ts';
+import {
+  getEnvVarSource,
+  stripInvisibleEnvNoise,
+  syncProjectEnvIfChanged,
+  type EnvValueSource,
+} from './loadEnv.ts';
 import crypto from 'node:crypto';
 import { validateProxyUrl } from '../services/payments/proxyFetch.ts';
 
@@ -94,9 +99,7 @@ export interface PaymentConfig {
 }
 
 function cleanEnvString(value: string | undefined): string {
-  return (value || '')
-    .replace(/[\u200B-\u200D\uFEFF]/g, '')
-    .trim()
+  return stripInvisibleEnvNoise(value || '')
     .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
     .trim();
 }
@@ -322,6 +325,7 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
 }
 
 export function getPaymentConfig(): PaymentConfig {
+  syncProjectEnvIfChanged();
   const isProd = process.env.NODE_ENV === 'production';
   const rawAppUrl = cleanEnvString(process.env.APP_URL);
   const appUrl = rawAppUrl || 'http://localhost:3000';

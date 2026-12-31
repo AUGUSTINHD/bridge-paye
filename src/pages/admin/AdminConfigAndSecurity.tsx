@@ -196,7 +196,7 @@ export const AdminCountriesPage: React.FC<{ countries: CountryConfig[] }> = ({ c
           />
           <button
             type="submit"
-            className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 text-xs font-bold bg-[#0B1F3A] dark:bg-[#1D63ED] night:bg-[#1D63ED] hover:bg-[#1D63ED] dark:hover:bg-blue-500 night:hover:bg-blue-500 text-white rounded-xl transition-colors cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 py-2.5 px-4 text-xs font-semibold bg-[#1D63ED] hover:bg-[#1752C9] text-white rounded-[12px] transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Ajouter / MàJ</span>
@@ -400,7 +400,7 @@ export const AdminCorridorsPage: React.FC<{ corridors: CorridorConfig[] }> = ({ 
           />
           <button
             type="submit"
-            className="py-2.5 px-4 text-xs font-bold bg-[#0B1F3A] dark:bg-[#1D63ED] night:bg-[#1D63ED] hover:bg-[#1D63ED] dark:hover:bg-blue-500 night:hover:bg-blue-500 text-white rounded-xl transition-colors cursor-pointer"
+            className="py-2.5 px-4 text-xs font-semibold bg-[#1D63ED] hover:bg-[#1752C9] text-white rounded-[12px] transition-colors cursor-pointer"
           >
             Enregistrer corridor
           </button>
@@ -738,7 +738,7 @@ export const AdminProvidersAndWebhooksPage: React.FC<{ mode: 'providers' | 'webh
             type="button"
             onClick={runPendingReconciliation}
             disabled={reconciling}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 night:hover:bg-blue-500 transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer disabled:opacity-60"
           >
             <Webhook className="w-4 h-4" />
             <span>{reconciling ? 'Réconciliation...' : 'Réconcilier en attente'}</span>
@@ -929,7 +929,7 @@ export const AdminProvidersAndWebhooksPage: React.FC<{ mode: 'providers' | 'webh
         >
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+              <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                 <tr>
                   <th className="px-4 py-3">Variable</th>
                   <th className="px-4 py-3">Rôle</th>
@@ -964,7 +964,7 @@ export const AdminProvidersAndWebhooksPage: React.FC<{ mode: 'providers' | 'webh
         <AdminPanelCard title="Connecteurs de paiement enregistrés" noPadding>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+              <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                 <tr>
                   <th className="px-4 py-3">Driver</th>
                   <th className="px-4 py-3">Nom du prestataire</th>
@@ -1005,7 +1005,7 @@ export const AdminProvidersAndWebhooksPage: React.FC<{ mode: 'providers' | 'webh
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+              <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                 <tr>
                   <th className="px-4 py-3">Event ID</th>
                   <th className="px-4 py-3">Référence</th>

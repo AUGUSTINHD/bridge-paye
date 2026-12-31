@@ -58,30 +58,30 @@ const AdminSidebarContent: React.FC<AdminSidebarContentProps> = ({
   onNav,
   onLogout,
 }) => {
-  const groups: Array<{ id: AdminNavItem['group']; items: AdminNavItem[] }> = [
-    { id: 'core', items: navItems.filter((i) => i.group === 'core') },
-    { id: 'config', items: navItems.filter((i) => i.group === 'config') },
-    { id: 'ops', items: navItems.filter((i) => i.group === 'ops') },
-    { id: 'governance', items: navItems.filter((i) => i.group === 'governance') },
+  const groups: Array<{ id: AdminNavItem['group']; label: string; items: AdminNavItem[] }> = [
+    { id: 'core', label: 'Supervision', items: navItems.filter((i) => i.group === 'core') },
+    { id: 'config', label: 'Configuration', items: navItems.filter((i) => i.group === 'config') },
+    { id: 'ops', label: 'Opérations', items: navItems.filter((i) => i.group === 'ops') },
+    { id: 'governance', label: 'Gouvernance', items: navItems.filter((i) => i.group === 'governance') },
   ];
 
   return (
-    <div className="flex flex-col h-full bg-gradient-to-b from-[#07193C] via-[#09204A] to-[#0B2659] dark:from-slate-900 dark:via-slate-900 dark:to-slate-950 night:from-[#030712] night:via-[#060D20] night:to-[#09122B] text-slate-200 border-r border-transparent dark:border-slate-800 night:border-[#162344]">
-      <div className="px-5 py-4 border-b border-white/10 shrink-0">
+    <div className="flex flex-col h-full bg-white dark:bg-[#0E1526] night:bg-[#060B18] text-[#0B1F3A] dark:text-slate-200 border-r border-slate-200/75 dark:border-slate-800/80 night:border-[#162344]">
+      <div className="px-5 py-5 border-b border-slate-100 dark:border-slate-800/80 night:border-[#162344] shrink-0">
         <button type="button" onClick={() => onNav('/admin/dashboard')} className="cursor-pointer block text-left">
-          <BrigeLogo variant="light" size="md" />
-          <p className="mt-1 text-[11px] text-blue-200/80 tracking-wide">
+          <BrigeLogo size="md" />
+          <p className="mt-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
             Console Administrateur
           </p>
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-3">
-        {groups.map((grp, idx) => (
-          <div
-            key={grp.id}
-            className={idx > 0 ? 'pt-2.5 border-t border-white/10 space-y-0.5' : 'space-y-0.5'}
-          >
+      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+        {groups.map((grp) => (
+          <div key={grp.id} className="space-y-1">
+            <p className="px-3 pb-1 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+              {grp.label}
+            </p>
             {grp.items.map((item) => {
               const Icon = item.icon;
               const active =
@@ -92,18 +92,18 @@ const AdminSidebarContent: React.FC<AdminSidebarContentProps> = ({
                   key={item.path}
                   type="button"
                   onClick={() => onNav(item.path)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-sm font-medium rounded-xl transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-[13.5px] rounded-[12px] transition-colors whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#1D63ED] text-white shadow-sm'
-                      : 'text-slate-200 hover:bg-white/10 hover:text-white'
+                      ? 'bg-[#EEF4FF] text-[#1D63ED] dark:bg-[#1D63ED]/15 dark:text-blue-400 font-semibold'
+                      : 'text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-100/75 dark:hover:bg-slate-800/70 hover:text-[#0B1F3A] dark:hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <Icon className="w-4 h-4 shrink-0" />
+                    <Icon className={`w-[17px] h-[17px] shrink-0 ${active ? 'text-[#1D63ED] dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}`} />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {typeof item.badge === 'number' && item.badge > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] font-bold bg-red-500 text-white rounded-md tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-red-500 text-white rounded-md tabular-nums shrink-0">
                       {item.badge}
                     </span>
                   )}
@@ -114,19 +114,19 @@ const AdminSidebarContent: React.FC<AdminSidebarContentProps> = ({
         ))}
       </nav>
 
-      <div className="p-3 border-t border-white/10 space-y-1.5 shrink-0">
+      <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 night:border-[#162344] space-y-1.5 shrink-0">
         <button
           type="button"
           onClick={() => onNav('/app/dashboard')}
-          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-blue-100 bg-white/10 hover:bg-white/15 rounded-xl cursor-pointer transition-colors"
+          className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-[#0B1F3A] dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700/80 rounded-[12px] cursor-pointer transition-colors"
         >
-          <ArrowLeft className="w-4 h-4 shrink-0" />
+          <ArrowLeft className="w-4 h-4 text-[#1D63ED] dark:text-blue-400 shrink-0" />
           <span>Espace utilisateur</span>
         </button>
         <button
           type="button"
           onClick={onLogout}
-          className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold text-red-200 hover:bg-red-500/20 rounded-xl cursor-pointer transition-colors"
+          className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-[12px] cursor-pointer transition-colors"
         >
           <LogOut className="w-4 h-4 shrink-0" />
           <span>Déconnexion</span>
@@ -285,7 +285,7 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       : adminRecord?.name || 'Administrateur';
 
   return (
-    <div className="min-h-screen bg-[#F3F6FB] dark:bg-[#0B1120] night:bg-[#040814] text-[#0B1F3A] dark:text-slate-100 night:text-slate-100 flex transition-colors">
+    <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0A0F1D] night:bg-[#040814] text-[#0B1F3A] dark:text-slate-100 night:text-slate-100 flex transition-colors">
       <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
         <AdminSidebarContent
           navItems={navItems}
@@ -297,12 +297,12 @@ export const AdminShell: React.FC<AdminShellProps> = ({
 
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-950/60" onClick={() => setDrawerOpen(false)} />
-          <aside className="relative w-72 max-w-[85vw] h-full z-10 shadow-xl">
+          <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
+          <aside className="relative w-72 max-w-[85vw] h-full z-10 shadow-2xl">
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
-              className="absolute top-4 right-4 p-1.5 text-slate-300 hover:text-white cursor-pointer"
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-[#0B1F3A] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer z-20 transition-colors"
               aria-label="Fermer le menu"
             >
               <X className="w-5 h-5" />
@@ -318,19 +318,19 @@ export const AdminShell: React.FC<AdminShellProps> = ({
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 bg-white/95 dark:bg-slate-900/95 night:bg-[#080E1E]/95 backdrop-blur border-b border-slate-200/80 dark:border-slate-800 night:border-[#162344] px-4 sm:px-6 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-16 bg-white/88 dark:bg-[#0E1526]/90 night:bg-[#060B18]/90 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/80 night:border-[#162344] px-4 sm:px-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 flex-1 max-w-xl">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="lg:hidden p-2 border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-xl text-slate-700 dark:text-slate-200 cursor-pointer shrink-0"
+              className="lg:hidden p-2 border border-slate-200/80 dark:border-slate-700 night:border-[#192847] rounded-[12px] text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800 cursor-pointer shrink-0 transition-colors"
               aria-label="Ouvrir le menu admin"
             >
               <Menu className="w-5 h-5" />
             </button>
 
             <div className="relative flex-1">
-              <div className="flex items-center gap-2.5 bg-slate-100/90 dark:bg-slate-800/80 night:bg-[#0B1224] border border-slate-200/80 dark:border-slate-700 night:border-[#1E2E4F] rounded-xl px-3.5 py-2 focus-within:bg-white dark:focus-within:bg-slate-800 night:focus-within:bg-[#111C36] focus-within:border-[#1D63ED] transition-colors">
+              <div className="flex items-center gap-2.5 bg-[#F7F8FC] dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[12px] px-3.5 py-2 focus-within:bg-white dark:focus-within:bg-[#151E32] night:focus-within:bg-[#101B33] focus-within:border-[#1D63ED] transition-colors">
                 <Search className="w-4 h-4 text-slate-400 shrink-0" />
                 <input
                   type="text"
@@ -339,18 +339,18 @@ export const AdminShell: React.FC<AdminShellProps> = ({
                   onBlur={() => setTimeout(() => setSearchFocused(false), 160)}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Rechercher un utilisateur, une transaction..."
-                  className="w-full text-sm bg-transparent text-[#0B1F3A] dark:text-slate-100 night:text-slate-100 placeholder:text-slate-400 focus:outline-none border-0"
+                  className="w-full text-sm bg-transparent text-[#0B1F3A] dark:text-slate-100 night:text-slate-100 placeholder:text-slate-400 focus:outline-none focus-visible:shadow-none border-0"
                 />
               </div>
 
               {searchFocused && searchResults.length > 0 && (
-                <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-xl shadow-lg py-1.5 z-40">
+                <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/80 dark:border-slate-700 night:border-[#192847] rounded-[16px] shadow-[0_12px_32px_rgba(11,31,58,0.12)] py-1.5 z-40">
                   {searchResults.map((res, idx) => (
                     <button
                       key={`${res.path}-${idx}`}
                       type="button"
                       onMouseDown={() => handleNav(res.path)}
-                      className="w-full px-3.5 py-2 text-left flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#111C36] cursor-pointer"
+                      className="w-full px-3.5 py-2.5 text-left flex items-center justify-between hover:bg-slate-50 dark:hover:bg-slate-800/80 night:hover:bg-[#101B33] cursor-pointer transition-colors"
                     >
                       <div className="min-w-0">
                         <p className="text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 truncate">{res.label}</p>
@@ -364,50 +364,50 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
             <ThemeSwitcher />
 
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setNotifOpen((p) => !p)}
-                className="relative p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-slate-800 night:bg-[#0B1224] hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                className="relative p-2.5 rounded-[12px] border border-slate-200/80 dark:border-slate-700/80 night:border-[#192847] bg-white dark:bg-[#111829] night:bg-[#0A1122] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-200 cursor-pointer transition-colors"
                 aria-label="Alertes et dossiers en attente"
               >
                 <Bell className="w-4 h-4" />
                 {totalNotifCount > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
                     {totalNotifCount}
                   </span>
                 )}
               </button>
 
               {notifOpen && (
-                <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-2xl shadow-xl p-3 space-y-2 z-40">
-                  <p className="text-xs font-bold text-[#0B1F3A] dark:text-slate-100 px-1">Actions prioritaires</p>
+                <div className="absolute right-0 mt-2 w-72 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/80 dark:border-slate-700 night:border-[#192847] rounded-[18px] shadow-[0_12px_32px_rgba(11,31,58,0.14)] p-3 space-y-1.5 z-40">
+                  <p className="text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 px-2 py-1">Actions prioritaires</p>
                   <button
                     type="button"
                     onClick={() => handleNav('/admin/security')}
-                    className="w-full flex items-center justify-between px-3 py-2 text-xs rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#111C36] cursor-pointer"
+                    className="w-full flex items-center justify-between px-3 py-2 text-xs rounded-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101B33] cursor-pointer transition-colors"
                   >
                     <span className="text-slate-700 dark:text-slate-300 font-medium">Alertes sécurité ouvertes</span>
-                    <span className="font-mono font-bold text-red-600 dark:text-red-400 tabular-nums">{openAlertsCount}</span>
+                    <span className="font-mono font-semibold text-red-600 dark:text-red-400 tabular-nums">{openAlertsCount}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleNav('/admin/kyc')}
-                    className="w-full flex items-center justify-between px-3 py-2 text-xs rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#111C36] cursor-pointer"
+                    className="w-full flex items-center justify-between px-3 py-2 text-xs rounded-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101B33] cursor-pointer transition-colors"
                   >
                     <span className="text-slate-700 dark:text-slate-300 font-medium">Dossiers KYC en attente</span>
-                    <span className="font-mono font-bold text-amber-600 dark:text-amber-400 tabular-nums">{pendingKycCount}</span>
+                    <span className="font-mono font-semibold text-amber-600 dark:text-amber-400 tabular-nums">{pendingKycCount}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => handleNav('/admin/support')}
-                    className="w-full flex items-center justify-between px-3 py-2 text-xs rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#111C36] cursor-pointer"
+                    className="w-full flex items-center justify-between px-3 py-2 text-xs rounded-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101B33] cursor-pointer transition-colors"
                   >
                     <span className="text-slate-700 dark:text-slate-300 font-medium">Tickets support ouverts</span>
-                    <span className="font-mono font-bold text-[#1D63ED] dark:text-blue-400 tabular-nums">{openTicketsCount}</span>
+                    <span className="font-mono font-semibold text-[#1D63ED] dark:text-blue-400 tabular-nums">{openTicketsCount}</span>
                   </button>
                 </div>
               )}
@@ -416,16 +416,16 @@ export const AdminShell: React.FC<AdminShellProps> = ({
             <button
               type="button"
               onClick={() => handleNav('/admin/roles')}
-              className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 night:hover:bg-[#111C36] transition-colors cursor-pointer"
+              className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-[12px] hover:bg-slate-100/80 dark:hover:bg-slate-800 night:hover:bg-[#101B33] transition-colors cursor-pointer"
             >
               <img
                 src={profile?.photoUrl || adminAvatarImg}
                 alt={displayName}
                 referrerPolicy="no-referrer"
-                className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
+                className="w-9 h-9 rounded-full object-cover border border-slate-200/80 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 shrink-0"
               />
               <div className="hidden sm:block text-left min-w-0">
-                <p className="text-xs font-bold text-[#0B1F3A] dark:text-slate-100 truncate max-w-[140px]">
+                <p className="text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 truncate max-w-[140px]">
                   {displayName}
                 </p>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
@@ -436,9 +436,9 @@ export const AdminShell: React.FC<AdminShellProps> = ({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-7 max-w-[1440px] w-full mx-auto space-y-5">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto space-y-6">
           {!noticeDismissed && missingIntegrations.length > 0 && (
-            <div className="bg-amber-50/90 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/70 rounded-2xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
+            <div className="bg-amber-50/90 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/60 rounded-[16px] px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs text-amber-900 dark:text-amber-200">
               <div className="flex items-center gap-2 min-w-0">
                 <Info className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0" />
                 <span>

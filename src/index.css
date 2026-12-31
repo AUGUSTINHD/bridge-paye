@@ -4,61 +4,87 @@
 
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-display: 'Sora', system-ui, -apple-system, sans-serif;
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-    --bridge-canvas: #f3f6fb;
+    --bridge-canvas: #f7f8fc;
     --bridge-surface: #ffffff;
-    --bridge-surface-muted: #f8fafc;
-    --bridge-border: #e2e8f0;
+    --bridge-surface-muted: #f2f5fa;
+    --bridge-border: #e6ebf4;
     --bridge-text: #0b1f3a;
-    --bridge-text-muted: #475569;
+    --bridge-text-muted: #5b6b82;
+    --bridge-accent: #1d63ed;
+    --bridge-shadow-card: 0 4px 20px rgba(11, 31, 58, 0.045);
+    --bridge-shadow-soft: 0 10px 30px rgba(11, 31, 58, 0.07);
   }
 
   html.dark {
-    --bridge-canvas: #0b1120;
-    --bridge-surface: #111827;
-    --bridge-surface-muted: #1e293b;
-    --bridge-border: #334155;
+    --bridge-canvas: #0a0f1d;
+    --bridge-surface: #111829;
+    --bridge-surface-muted: #182236;
+    --bridge-border: #222f46;
     --bridge-text: #f1f5f9;
     --bridge-text-muted: #94a3b8;
+    --bridge-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.25);
+    --bridge-shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.38);
   }
 
   html[data-theme="night"] {
     --bridge-canvas: #040814;
-    --bridge-surface: #0b1224;
-    --bridge-surface-muted: #111c36;
-    --bridge-border: #1e2e4f;
+    --bridge-surface: #0a1122;
+    --bridge-surface-muted: #101b33;
+    --bridge-border: #192847;
     --bridge-text: #e2e8f0;
-    --bridge-text-muted: #94a3b8;
+    --bridge-text-muted: #8fa3c4;
+    --bridge-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.35);
+    --bridge-shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.45);
   }
 
   body {
     font-family: var(--font-sans);
     background-color: var(--bridge-canvas);
     color: var(--bridge-text);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
     transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
+  :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  }
+
+  :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus-visible {
+    outline: none;
+    border-color: #1d63ed;
+    box-shadow: 0 0 0 3px rgba(29, 99, 237, 0.14);
+  }
+
   html.dark :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
-    background-color: #0f172a;
+    background-color: #0e1627;
     color: #f1f5f9;
-    border-color: #334155;
+    border-color: #263550;
   }
 
   html[data-theme="night"] :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
     background-color: #070d1b;
     color: #e2e8f0;
-    border-color: #1e2e4f;
+    border-color: #192847;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.02em;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
   }
+}
+
+.bridge-card {
+  background-color: var(--bridge-surface);
+  border: 1px solid var(--bridge-border);
+  box-shadow: var(--bridge-shadow-card);
 }
 
 @keyframes bridge-fade-up {

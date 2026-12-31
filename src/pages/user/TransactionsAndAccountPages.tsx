@@ -185,7 +185,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('/app/transactions')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-900 night:bg-[#0B1224] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-[#111829] night:bg-[#0A1122] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F7F8FC] dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Historique</span>
@@ -193,7 +193,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               <button
                 type="button"
                 onClick={() => downloadTransactionReceiptPdf(tx)}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 night:hover:bg-blue-500 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
               >
                 <FileDown className="w-4 h-4" />
                 <span>Télécharger PDF</span>
@@ -201,7 +201,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-900 night:bg-[#0B1224] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-[#111829] night:bg-[#0A1122] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F7F8FC] dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
               >
                 <Printer className="w-4 h-4" />
                 <span>Imprimer</span>
@@ -312,7 +312,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
           <button
             type="button"
             onClick={exportCsv}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold border border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-900 night:bg-[#0B1224] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-[#111829] night:bg-[#0A1122] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F7F8FC] dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
           >
             <Download className="w-4 h-4" />
             <span>Exporter CSV</span>
@@ -362,7 +362,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+              className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
             >
               <option value="ALL">Tous les types</option>
               <option value="DEPOSIT">Dépôt</option>
@@ -375,7 +375,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+              className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
             >
               <option value="ALL">Tous les statuts</option>
               <option value="COMPLETED">Validé</option>
@@ -387,7 +387,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
             <select
               value={countryFilter}
               onChange={(e) => setCountryFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+              className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
             >
               <option value="ALL">Tous les pays</option>
               {DEFAULT_COUNTRIES.map((c) => (
@@ -401,7 +401,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
               type="date"
               value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+              className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
             />
           </>
         }
@@ -420,7 +420,7 @@ export const TransactionsPage: React.FC<TransactionsPageProps> = ({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50/90 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+              <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                 <tr>
                   <th className="px-4 py-3">Référence</th>
                   <th className="px-4 py-3">Type</th>
@@ -1273,7 +1273,7 @@ export const NotificationsPage: React.FC<{ notifications: AppNotification[] }> =
             <button
               type="button"
               onClick={markAllRead}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
               <span>Tout marquer lu ({stats.unread})</span>
@@ -1788,7 +1788,7 @@ export const ProfilePage: React.FC = () => {
 
           <button
             type="submit"
-            className="px-5 py-2.5 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 night:hover:bg-blue-500 cursor-pointer"
+            className="px-5 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
           >
             Enregistrer les modifications
           </button>
@@ -1988,10 +1988,10 @@ export const SecurityPage: React.FC<{ sessions: UserSession[]; onNavigate: (path
               </p>
             </div>
             <span
-              className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+              className={`text-xs font-semibold ${
                 tgStatus?.linked
-                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                  : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-slate-500 dark:text-slate-400'
               }`}
             >
               {tgStatus?.linked ? 'Liaison active' : 'Non associé'}

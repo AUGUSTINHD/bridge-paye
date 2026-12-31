@@ -1,3 +1,5 @@
+const path = require('node:path');
+
 module.exports = {
   apps: [
     {
@@ -13,6 +15,7 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: 3000,
+        BRIDGE_ENV_FILE: path.join(__dirname, '.env'),
       },
     },
   ],

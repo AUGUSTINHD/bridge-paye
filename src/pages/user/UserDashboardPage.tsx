@@ -33,7 +33,6 @@ import { formatMoney } from '../../data/catalog.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { useTheme } from '../../context/ThemeContext.tsx';
 import { StatusText } from '../../components/StatusText.tsx';
-import heroBannerImg from '../../assets/images/dashboard_hero_banner_1797204256281.jpg';
 import { generatePayCode, getUnverifiedKycWithdrawalStatus } from '../../lib/p2p.ts';
 import type {
   AppNotification,
@@ -229,67 +228,53 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
   );
 
   return (
-    <div className="space-y-5">
-      {/* Row 1: Hero Welcome Banner + Available Balance Card */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
-        <div className="xl:col-span-8 relative overflow-hidden rounded-2xl bg-[#071D49] text-white min-h-[210px] flex items-center">
-          <img
-            src={heroBannerImg}
-            alt="Transferts et paiements sécurisés en Afrique avec BRIDGE"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover object-right opacity-90"
-          />
-          <div
-            className="absolute inset-0 bg-gradient-to-r from-[#06183D] via-[#09245A]/92 to-[#09245A]/20"
-            aria-hidden="true"
-          />
-          <div className="relative z-10 p-6 sm:p-8 max-w-lg space-y-3">
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold tracking-tight text-balance leading-tight">
-              <span>Bonjour, </span>
-              <span>{profile?.firstName || 'Client'}</span>
-              <span> !</span>
-            </h1>
-            <p className="font-display text-lg sm:text-xl font-bold text-white/95 leading-snug">
-              <span>Bienvenue sur </span>
-              <span className="text-emerald-400">BRIDGE</span>
-            </p>
-            <p className="text-sm text-blue-100/90 leading-relaxed max-w-md">
-              Transférez, payez et recevez de l’argent en toute sécurité en Afrique.
-            </p>
-            <div className="pt-1">
-              <button
-                type="button"
-                onClick={() => onNavigate('/app/send-money')}
-                className="inline-flex items-center gap-2 px-5 py-2.5 text-xs sm:text-sm font-bold bg-emerald-500 hover:bg-emerald-400 text-[#062319] rounded-xl transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-              >
-                <span>Effectuer une opération</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
+    <div className="space-y-6">
+      {/* Row 1: Calm Executive Header + Focal Balance Card & Quick Action Grid */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+            Espace personnel BRIDGE
+          </p>
+          <h1 className="mt-1 font-display text-2xl sm:text-[1.75rem] font-semibold tracking-tight text-[#0B1F3A] dark:text-slate-50 night:text-[#E8F0FF]">
+            Bonjour, {profile?.firstName || 'Client'}
+          </h1>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+            Transférez, encaissez et pilotez votre solde en toute sérénité.
+          </p>
         </div>
+        <button
+          type="button"
+          onClick={() => onNavigate('/app/send-money')}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs sm:text-sm font-semibold bg-[#1D63ED] hover:bg-[#1752C9] text-white rounded-[12px] transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-[0_2px_10px_rgba(29,99,237,0.22)]"
+        >
+          <span>Effectuer une opération</span>
+          <ArrowRight className="w-4 h-4" />
+        </button>
+      </div>
 
-        <div className="xl:col-span-4 rounded-2xl bg-gradient-to-br from-[#0A347D] via-[#1047A9] to-[#1D63ED] text-white p-6 flex flex-col justify-between">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+        {/* Single Focal Anchor: Deep Navy Balance Card */}
+        <div className="xl:col-span-5 rounded-[22px] bg-gradient-to-br from-[#0B1F3A] via-[#0F2A52] to-[#173D77] text-white p-6 sm:p-7 flex flex-col justify-between shadow-[0_12px_32px_rgba(11,31,58,0.16)] dark:shadow-none border border-white/10">
           <div>
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="text-sm font-medium text-blue-100">Solde disponible</span>
+                <span className="text-xs font-medium text-blue-100/90">Solde disponible</span>
                 <button
                   type="button"
                   onClick={() => setShowBalance((prev) => !prev)}
-                  className="p-1 text-blue-100 hover:text-white rounded-md hover:bg-white/10 transition-colors cursor-pointer"
+                  className="p-1 text-blue-100/80 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
                   aria-label={showBalance ? 'Masquer le solde' : 'Afficher le solde'}
                 >
                   {showBalance ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
                 </button>
               </div>
-              <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                <WalletIcon className="w-5 h-5 text-blue-100" />
+              <div className="w-9 h-9 rounded-[12px] bg-white/10 border border-white/10 flex items-center justify-center shrink-0">
+                <WalletIcon className="w-4 h-4 text-blue-100" />
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-baseline gap-2.5">
-              <p className="text-3xl font-mono font-extrabold tracking-tight tabular-nums">
+            <div className="mt-4 flex flex-wrap items-baseline gap-2.5">
+              <p className="font-display text-3xl sm:text-[2rem] font-semibold tracking-tight tabular-nums leading-none">
                 {showBalance ? formatMoney(wallet?.availableBalance || 0, currency) : '••••••••'}
               </p>
               {openDebtsTotal > 0 && (
@@ -297,21 +282,21 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   type="button"
                   onClick={() => onNavigate('/app/debts')}
                   title="Dette active déduite automatiquement au prochain dépôt"
-                  className="inline-flex items-center px-2 py-0.5 rounded-md bg-red-600 text-white text-[11px] font-mono font-extrabold tabular-nums shadow-sm hover:bg-red-700 transition-colors cursor-pointer align-sub"
+                  className="inline-flex items-center px-2 py-0.5 rounded-[8px] bg-red-600 text-white text-[11px] font-mono font-semibold tabular-nums hover:bg-red-700 transition-colors cursor-pointer"
                 >
                   Dette : -{showBalance ? formatMoney(openDebtsTotal, currency) : '••••'}
                 </button>
               )}
             </div>
 
-            <p className="mt-2 text-xs text-blue-100 tabular-nums">
+            <p className="mt-2.5 text-xs text-blue-100/80 tabular-nums">
               {(wallet?.pendingBalance || 0) > 0
                 ? `En attente : ${formatMoney(wallet?.pendingBalance || 0, currency)}`
                 : `Bloqué : ${formatMoney(wallet?.blockedBalance || 0, currency)} · Code : ${payCode || 'BRIDGE'}`}
             </p>
 
             {(profile?.balanceFrozen || profile?.withdrawalsDisabled || systemSettings?.withdrawalsGloballyBlocked) && (
-              <div className="mt-2.5 rounded-lg bg-red-950/60 border border-red-400/50 px-2.5 py-1.5 text-[11px] font-semibold text-red-100">
+              <div className="mt-3 rounded-[12px] bg-red-950/60 border border-red-400/40 px-3 py-2 text-[11px] font-medium text-red-100">
                 {profile?.balanceFrozen
                   ? 'Solde gelé : retraits & transferts suspendus'
                   : systemSettings?.withdrawalsGloballyBlocked
@@ -324,10 +309,10 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('/app/kyc')}
-                className={`mt-2 w-full text-left rounded-lg px-2.5 py-1.5 text-[11px] font-semibold border transition-colors cursor-pointer ${
+                className={`mt-2.5 w-full text-left rounded-[12px] px-3 py-2 text-[11px] font-medium border transition-colors cursor-pointer ${
                   kycWithdrawStatus.limitReached
-                    ? 'bg-red-950/60 border-red-400/50 text-red-100 hover:bg-red-950/80'
-                    : 'bg-white/10 border-white/20 text-blue-100 hover:bg-white/20'
+                    ? 'bg-red-950/60 border-red-400/40 text-red-100 hover:bg-red-950/80'
+                    : 'bg-white/10 border-white/15 text-blue-100 hover:bg-white/15'
                 }`}
               >
                 {kycWithdrawStatus.limitReached
@@ -337,89 +322,121 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
             )}
           </div>
 
-          <div className="mt-5 grid grid-cols-2 gap-3">
+          <div className="mt-6 grid grid-cols-2 gap-3">
             <button
               type="button"
               onClick={() => onNavigate('/app/deposit')}
-              className="py-2.5 px-4 text-xs sm:text-sm font-bold bg-white text-[#0B1F3A] hover:bg-blue-50 rounded-xl transition-colors whitespace-nowrap cursor-pointer"
+              className="py-2.5 px-4 text-xs sm:text-sm font-semibold bg-white text-[#0B1F3A] hover:bg-blue-50 rounded-[12px] transition-colors whitespace-nowrap cursor-pointer"
             >
               Déposer
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/app/wallet')}
-              className="py-2.5 px-4 text-xs sm:text-sm font-bold bg-white/15 hover:bg-white/25 text-white border border-white/25 rounded-xl transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+              className="py-2.5 px-4 text-xs sm:text-sm font-semibold bg-white/12 hover:bg-white/20 text-white border border-white/20 rounded-[12px] transition-colors inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
             >
               <span>Voir détails</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
+
+        {/* 4 Refined Single-Elevation Quick Action Cards */}
+        <div className="xl:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/send-money')}
+            className="group bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] hover:border-[#1D63ED]/40 rounded-[20px] p-5 flex items-center justify-between gap-4 text-left shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <span className="w-11 h-11 rounded-[14px] bg-[#EEF4FF] dark:bg-blue-950/50 text-[#1D63ED] dark:text-blue-400 flex items-center justify-center shrink-0">
+                <Send className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
+                  Envoyer de l’argent
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                  Transfert P2P, QR ou Mobile Money
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-[#1D63ED] group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/deposit')}
+            className="group bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] hover:border-emerald-500/40 rounded-[20px] p-5 flex items-center justify-between gap-4 text-left shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <span className="w-11 h-11 rounded-[14px] bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <ArrowDownLeft className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
+                  Recevoir / Déposer
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                  Alimenter votre portefeuille BRIDGE
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/withdraw')}
+            className="group bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] hover:border-amber-500/40 rounded-[20px] p-5 flex items-center justify-between gap-4 text-left shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <span className="w-11 h-11 rounded-[14px] bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                <ArrowUpRight className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
+                  Retirer de l’argent
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                  Décaissement Mobile Money ou banque
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-amber-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('/app/payment-links')}
+            className="group bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] hover:border-indigo-500/40 rounded-[20px] p-5 flex items-center justify-between gap-4 text-left shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none transition-all cursor-pointer"
+          >
+            <div className="flex items-center gap-3.5 min-w-0">
+              <span className="w-11 h-11 rounded-[14px] bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
+                <Link2 className="w-5 h-5" />
+              </span>
+              <div className="min-w-0">
+                <p className="font-display text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
+                  Créer un lien de paiement
+                </p>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                  Lien public sécurisé et QR Code
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-indigo-600 group-hover:translate-x-0.5 transition-all shrink-0" />
+          </button>
+        </div>
       </div>
 
-      {/* Row 2: 4 Vibrant Action Cards Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <button
-          type="button"
-          onClick={() => onNavigate('/app/send-money')}
-          className="bg-[#1D63ED] hover:bg-[#1752C9] text-white rounded-2xl px-4 py-4 flex items-center gap-3.5 text-left transition-colors cursor-pointer"
-        >
-          <span className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-            <Send className="w-5 h-5" />
-          </span>
-          <span className="font-display text-sm font-bold leading-snug">
-            Envoyer de l’argent
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('/app/deposit')}
-          className="bg-[#059669] hover:bg-[#047857] text-white rounded-2xl px-4 py-4 flex items-center gap-3.5 text-left transition-colors cursor-pointer"
-        >
-          <span className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-            <ArrowDownLeft className="w-5 h-5" />
-          </span>
-          <span className="font-display text-sm font-bold leading-snug">
-            Recevoir / Déposer
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('/app/withdraw')}
-          className="bg-[#D97706] hover:bg-[#B45309] text-white rounded-2xl px-4 py-4 flex items-center gap-3.5 text-left transition-colors cursor-pointer"
-        >
-          <span className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-            <ArrowUpRight className="w-5 h-5" />
-          </span>
-          <span className="font-display text-sm font-bold leading-snug">
-            Retirer de l’argent
-          </span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => onNavigate('/app/payment-links')}
-          className="bg-[#7C3AED] hover:bg-[#6D28D9] text-white rounded-2xl px-4 py-4 flex items-center gap-3.5 text-left transition-colors cursor-pointer"
-        >
-          <span className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-            <Link2 className="w-5 h-5" />
-          </span>
-          <span className="font-display text-sm font-bold leading-snug">
-            Créer un lien de paiement
-          </span>
-        </button>
-      </div>
-
-      {/* Row 3: Activity Chart + Quick Stats + Notifications */}
+      {/* Row 2: Activity Chart + Quick Stats + Notifications */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-2xl p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <h2 className="font-display text-base font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+        <div className="lg:col-span-5 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[20px] p-6 shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2 mb-5">
+            <h2 className="font-display text-sm sm:text-base font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
               Graphique de vos activités
             </h2>
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 night:bg-[#070D1B] p-1 rounded-lg">
+            <div className="flex items-center gap-1 bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/70 dark:border-slate-800 night:border-[#192847] p-1 rounded-[10px]">
               {(
                 [
                   { id: '7D', label: '7 j' },
@@ -431,10 +448,10 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setActivityRange(tab.id)}
-                  className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`px-2.5 py-1 text-xs font-medium rounded-[8px] transition-colors whitespace-nowrap cursor-pointer ${
                     activityRange === tab.id
-                      ? 'bg-white dark:bg-slate-900 night:bg-[#142243] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] shadow-sm font-semibold'
-                      : 'text-slate-600 dark:text-slate-400 night:text-[#8DA2CB] hover:text-[#0B1F3A] dark:hover:text-slate-200'
+                      ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] shadow-xs font-semibold'
+                      : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] hover:text-[#0B1F3A] dark:hover:text-slate-200'
                   }`}
                 >
                   {tab.label}
@@ -468,7 +485,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   y: {
                     beginAtZero: true,
                     grid: {
-                      color: isDarkOrNight ? 'rgba(148, 163, 184, 0.14)' : 'rgba(148, 163, 184, 0.16)',
+                      color: isDarkOrNight ? 'rgba(148, 163, 184, 0.12)' : 'rgba(148, 163, 184, 0.15)',
                     },
                     ticks: {
                       color: isDarkOrNight ? '#94A3B8' : '#64748B',
@@ -487,89 +504,105 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-4 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-2xl p-5 flex flex-col justify-between">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <h2 className="font-display text-base font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+        <div className="lg:col-span-4 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[20px] p-6 shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2 mb-5">
+            <h2 className="font-display text-sm sm:text-base font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
               Statistiques rapides
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('/app/stats')}
-              className="text-xs font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+              className="text-xs font-medium text-[#1D63ED] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
             >
               Détails →
             </button>
           </div>
 
           <div className="grid grid-cols-2 gap-3 flex-1">
-            <div className="rounded-xl bg-blue-50/80 dark:bg-blue-950/35 night:bg-[#101C38] p-4 flex flex-col items-center justify-center text-center">
-              <span className="w-8 h-8 rounded-lg bg-[#1D63ED] text-white flex items-center justify-center mb-2">
+            <div className="rounded-[14px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/60 dark:border-slate-800/80 night:border-[#192847] p-4 flex flex-col justify-between">
+              <span className="w-8 h-8 rounded-[10px] bg-[#EEF4FF] dark:bg-blue-950/50 text-[#1D63ED] dark:text-blue-400 flex items-center justify-center">
                 <Send className="w-4 h-4" />
               </span>
-              <p className="text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Total envoyé</p>
-              <p className="mt-1 text-sm font-mono font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
-                {formatMoney(wallet?.totalSent || 0, currency)}
-              </p>
+              <div className="mt-3">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                  Total envoyé
+                </p>
+                <p className="mt-0.5 font-display text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] tabular-nums">
+                  {formatMoney(wallet?.totalSent || 0, currency)}
+                </p>
+              </div>
             </div>
 
-            <div className="rounded-xl bg-emerald-50/80 dark:bg-emerald-950/35 night:bg-[#0B2326] p-4 flex flex-col items-center justify-center text-center">
-              <span className="w-8 h-8 rounded-lg bg-[#059669] text-white flex items-center justify-center mb-2">
+            <div className="rounded-[14px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/60 dark:border-slate-800/80 night:border-[#192847] p-4 flex flex-col justify-between">
+              <span className="w-8 h-8 rounded-[10px] bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
                 <ArrowDownLeft className="w-4 h-4" />
               </span>
-              <p className="text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Total reçu</p>
-              <p className="mt-1 text-sm font-mono font-bold text-emerald-800 dark:text-emerald-300 tabular-nums">
-                {formatMoney(wallet?.totalReceived || 0, currency)}
-              </p>
+              <div className="mt-3">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                  Total reçu
+                </p>
+                <p className="mt-0.5 font-display text-sm font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                  {formatMoney(wallet?.totalReceived || 0, currency)}
+                </p>
+              </div>
             </div>
 
-            <div className="rounded-xl bg-indigo-50/80 dark:bg-indigo-950/35 night:bg-[#141A3A] p-4 flex flex-col items-center justify-center text-center">
-              <span className="w-8 h-8 rounded-lg bg-[#6D28D9] text-white flex items-center justify-center mb-2">
+            <div className="rounded-[14px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/60 dark:border-slate-800/80 night:border-[#192847] p-4 flex flex-col justify-between">
+              <span className="w-8 h-8 rounded-[10px] bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
                 <WalletIcon className="w-4 h-4" />
               </span>
-              <p className="text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Total dépôts</p>
-              <p className="mt-1 text-sm font-mono font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
-                {formatMoney(wallet?.totalDeposited || 0, currency)}
-              </p>
+              <div className="mt-3">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                  Total dépôts
+                </p>
+                <p className="mt-0.5 font-display text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] tabular-nums">
+                  {formatMoney(wallet?.totalDeposited || 0, currency)}
+                </p>
+              </div>
             </div>
 
-            <div className="rounded-xl bg-amber-50/80 dark:bg-amber-950/35 night:bg-[#231B12] p-4 flex flex-col items-center justify-center text-center">
-              <span className="w-8 h-8 rounded-lg bg-[#D97706] text-white flex items-center justify-center mb-2">
+            <div className="rounded-[14px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/60 dark:border-slate-800/80 night:border-[#192847] p-4 flex flex-col justify-between">
+              <span className="w-8 h-8 rounded-[10px] bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center">
                 <ArrowUpRight className="w-4 h-4" />
               </span>
-              <p className="text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Total retraits</p>
-              <p className="mt-1 text-sm font-mono font-bold text-amber-800 dark:text-amber-300 tabular-nums">
-                {formatMoney(wallet?.totalWithdrawn || 0, currency)}
-              </p>
+              <div className="mt-3">
+                <p className="text-[11px] font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                  Total retraits
+                </p>
+                <p className="mt-0.5 font-display text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] tabular-nums">
+                  {formatMoney(wallet?.totalWithdrawn || 0, currency)}
+                </p>
+              </div>
             </div>
           </div>
 
-          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] flex items-center justify-between text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+          <div className="mt-4 pt-3.5 border-t border-slate-100 dark:border-slate-800 night:border-[#192847] flex items-center justify-between text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
             <span>
               Dettes ouvertes :{' '}
-              <span className="font-mono font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
+              <span className="font-mono font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] tabular-nums">
                 {formatMoney(openDebtsTotal, currency)}
               </span>
             </span>
             <button
               type="button"
               onClick={() => onNavigate('/app/debts')}
-              className="font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline cursor-pointer"
+              className="font-medium text-[#1D63ED] dark:text-blue-400 hover:underline cursor-pointer"
             >
-              Gérer ({beneficiaries.length} bénéficiaires)
+              Gérer ({beneficiaries.length})
             </button>
           </div>
         </div>
 
-        <div className="lg:col-span-3 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-2xl p-5 flex flex-col justify-between">
+        <div className="lg:col-span-3 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[20px] p-6 shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="font-display text-base font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+            <div className="flex items-center justify-between gap-2 mb-5">
+              <h2 className="font-display text-sm sm:text-base font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
                 Notifications
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('/app/notifications')}
-                className="text-xs font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+                className="text-xs font-medium text-[#1D63ED] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
               >
                 Voir tout →
               </button>
@@ -583,36 +616,36 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                 </p>
               </div>
             ) : (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#1E2E4F]">
+              <div className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#192847]">
                 {notifications.slice(0, 3).map((notif) => (
                   <button
                     key={notif.id}
                     type="button"
                     onClick={() => onNavigate('/app/notifications')}
-                    className="w-full py-3 first:pt-0 last:pb-0 flex items-start gap-3 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/60 night:hover:bg-[#101A33] rounded-lg transition-colors cursor-pointer"
+                    className="w-full py-3 first:pt-0 last:pb-0 flex items-start gap-3 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/50 night:hover:bg-[#0E1830] rounded-[10px] transition-colors cursor-pointer"
                   >
                     <span
-                      className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 mt-0.5 ${
+                      className={`w-7 h-7 rounded-[10px] flex items-center justify-center shrink-0 mt-0.5 ${
                         notif.category === 'TRANSACTION'
                           ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
                           : notif.category === 'KYC'
                             ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400'
-                            : 'bg-blue-50 dark:bg-blue-950/50 text-[#1D63ED] dark:text-blue-400'
+                            : 'bg-[#EEF4FF] dark:bg-blue-950/50 text-[#1D63ED] dark:text-blue-400'
                       }`}
                     >
                       {notif.category === 'TRANSACTION' ? (
-                        <CheckCircle2 className="w-4 h-4" />
+                        <CheckCircle2 className="w-3.5 h-3.5" />
                       ) : notif.category === 'KYC' ? (
-                        <AlertTriangle className="w-4 h-4" />
+                        <AlertTriangle className="w-3.5 h-3.5" />
                       ) : (
-                        <Bell className="w-4 h-4" />
+                        <Bell className="w-3.5 h-3.5" />
                       )}
                     </span>
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] truncate">
+                      <p className="text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] truncate">
                         {notif.title}
                       </p>
-                      <p className="text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] line-clamp-2 mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 night:text-[#9CB0D6] line-clamp-2 mt-0.5">
                         {notif.message}
                       </p>
                       <p className="text-[11px] text-slate-400 dark:text-slate-500 night:text-[#6E84B2] mt-1">
@@ -627,17 +660,17 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
         </div>
       </div>
 
-      {/* Row 4: Recent Transactions + My Payment Links + Security Priority Card */}
+      {/* Row 3: Recent Transactions + My Payment Links + Calm Security Card */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-2 mb-4">
-            <h2 className="font-display text-base font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+        <div className="lg:col-span-5 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[20px] p-6 shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none">
+          <div className="flex items-center justify-between gap-2 mb-5">
+            <h2 className="font-display text-sm sm:text-base font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
               Transactions récentes
             </h2>
             <button
               type="button"
               onClick={() => onNavigate('/app/transactions')}
-              className="text-xs font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+              className="text-xs font-medium text-[#1D63ED] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
             >
               Voir tout →
             </button>
@@ -651,13 +684,13 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('/app/deposit')}
-                className="mt-3 px-4 py-2 text-xs font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] text-white rounded-lg cursor-pointer"
+                className="mt-3 px-4 py-2 text-xs font-semibold bg-[#1D63ED] hover:bg-[#1752C9] text-white rounded-[12px] transition-colors cursor-pointer"
               >
                 Effectuer mon premier dépôt
               </button>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#1E2E4F]">
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#192847]">
               {transactions.slice(0, 4).map((tx) => {
                 const isCredit =
                   tx.type === 'DEPOSIT' ||
@@ -669,14 +702,14 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                     key={tx.id}
                     type="button"
                     onClick={() => onNavigate(`/app/transactions/${tx.id}`)}
-                    className="w-full py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3 text-left hover:bg-slate-50/80 dark:hover:bg-slate-800/60 night:hover:bg-[#101A33] px-1 rounded-lg transition-colors cursor-pointer"
+                    className="w-full py-3 first:pt-1 last:pb-1 flex items-center justify-between gap-3 text-left hover:bg-[#F7F8FC] dark:hover:bg-slate-800/50 night:hover:bg-[#0E1830] px-2 -mx-2 rounded-[12px] transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <span
-                        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${
+                        className={`w-9 h-9 rounded-[12px] flex items-center justify-center shrink-0 ${
                           isCredit
-                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400'
-                            : 'bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-400'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                            : 'bg-slate-100 dark:bg-slate-800 night:bg-[#0E1830] text-slate-600 dark:text-slate-300'
                         }`}
                       >
                         {isCredit ? (
@@ -687,16 +720,16 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                       </span>
                       <div className="min-w-0">
                         <p
-                          className={`text-xs font-mono font-bold tabular-nums ${
+                          className={`text-xs font-mono font-semibold tabular-nums ${
                             isCredit
                               ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]'
+                              : 'text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]'
                           }`}
                         >
                           {isCredit ? '+' : '-'}
                           {formatMoney(tx.amount, tx.currency)}
                         </p>
-                        <p className="text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] truncate">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 night:text-[#9CB0D6] truncate">
                           <span>{TYPE_LABELS[tx.type] || tx.type}</span>
                           <span aria-hidden="true"> · </span>
                           <span>{tx.recipientName}</span>
@@ -717,25 +750,25 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
           )}
         </div>
 
-        <div className="lg:col-span-4 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-2xl p-5 flex flex-col justify-between">
+        <div className="lg:col-span-4 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[20px] p-6 shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between gap-2 mb-4">
-              <h2 className="font-display text-base font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+            <div className="flex items-center justify-between gap-2 mb-5">
+              <h2 className="font-display text-sm sm:text-base font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
                 Mes liens de paiement
               </h2>
               <button
                 type="button"
                 onClick={() => onNavigate('/app/payment-links')}
-                className="text-xs font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
+                className="text-xs font-medium text-[#1D63ED] dark:text-blue-400 hover:underline whitespace-nowrap cursor-pointer"
               >
                 Voir tout →
               </button>
             </div>
 
             {activeLink ? (
-              <div className="flex items-center justify-between gap-4 py-2">
+              <div className="flex items-center justify-between gap-4 py-1">
                 <div className="min-w-0 space-y-1.5">
-                  <p className="text-sm font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] truncate">
+                  <p className="text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] truncate">
                     {activeLink.title}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] tabular-nums">
@@ -752,7 +785,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                     <button
                       type="button"
                       onClick={() => handleCopyPaymentLink(activeLink)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold bg-slate-100 dark:bg-slate-800 night:bg-[#101A33] hover:bg-slate-200 dark:hover:bg-slate-700 text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/80 dark:border-slate-700 night:border-[#1E2E4F] hover:border-[#1D63ED]/40 text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] rounded-[10px] transition-colors cursor-pointer"
                     >
                       <Share2 className="w-3.5 h-3.5" />
                       <span>{copiedLinkId === activeLink.id ? 'Copié !' : 'Partager'}</span>
@@ -764,7 +797,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
                   <button
                     type="button"
                     onClick={() => onNavigate(`/app/payment-links/${activeLink.id}`)}
-                    className="shrink-0 p-1.5 bg-white border border-slate-200 dark:border-slate-700 rounded-xl hover:border-[#1D63ED] transition-colors cursor-pointer"
+                    className="shrink-0 p-1.5 bg-white border border-slate-200/80 dark:border-slate-700 rounded-[14px] hover:border-[#1D63ED] transition-colors cursor-pointer"
                     aria-label="Voir le QR code du lien de paiement"
                   >
                     <img
@@ -785,26 +818,32 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('/app/payment-links')}
-            className="mt-4 w-full py-2.5 px-4 text-xs font-bold bg-blue-50 dark:bg-blue-950/50 night:bg-[#101C38] hover:bg-blue-100 dark:hover:bg-blue-950/70 text-[#1D63ED] dark:text-blue-400 rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            className="mt-5 w-full py-2.5 px-4 text-xs font-semibold bg-[#EEF4FF] dark:bg-blue-950/50 night:bg-[#101C38] hover:bg-blue-100/80 dark:hover:bg-blue-950/70 text-[#1D63ED] dark:text-blue-400 rounded-[12px] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Créer un nouveau lien</span>
           </button>
         </div>
 
-        <div className="lg:col-span-3 rounded-2xl bg-gradient-to-br from-[#07193C] to-[#0E2F6B] text-white p-5 flex flex-col justify-between text-center">
-          <div className="space-y-3 pt-2">
-            <div className="w-12 h-12 rounded-2xl bg-white/10 flex items-center justify-center mx-auto">
+        <div className="lg:col-span-3 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[20px] p-6 shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none flex flex-col justify-between">
+          <div className="space-y-3">
+            <div
+              className={`w-11 h-11 rounded-[14px] flex items-center justify-center ${
+                profile?.twoFactorEnabled
+                  ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                  : 'bg-[#EEF4FF] dark:bg-blue-950/50 text-[#1D63ED] dark:text-blue-400'
+              }`}
+            >
               {profile?.twoFactorEnabled ? (
-                <ShieldCheck className="w-6 h-6 text-emerald-400" />
+                <ShieldCheck className="w-5 h-5" />
               ) : (
-                <Lock className="w-6 h-6 text-blue-300" />
+                <Lock className="w-5 h-5" />
               )}
             </div>
-            <h2 className="font-display text-base font-bold leading-snug text-balance">
-              Votre sécurité, notre priorité
+            <h2 className="font-display text-sm sm:text-base font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] leading-snug">
+              Sécurité du compte
             </h2>
-            <p className="text-xs text-blue-100/85 leading-relaxed">
+            <p className="text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] leading-relaxed">
               {profile?.twoFactorEnabled
                 ? 'La double authentification (2FA) protège activement vos opérations sensibles.'
                 : 'Activez la double authentification (2FA) pour protéger vos transferts et retraits.'}
@@ -814,7 +853,7 @@ export const UserDashboardPage: React.FC<UserDashboardPageProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('/app/security')}
-            className="mt-5 w-full py-2.5 px-4 text-xs font-bold bg-white text-[#0B1F3A] hover:bg-blue-50 rounded-xl transition-colors cursor-pointer"
+            className="mt-5 w-full py-2.5 px-4 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] hover:border-[#1D63ED]/40 text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] transition-colors cursor-pointer"
           >
             {profile?.twoFactorEnabled ? 'Gérer la sécurité' : 'Activer maintenant'}
           </button>

@@ -8,71 +8,142 @@ const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
 
 export type EnvValueSource = 'EXTERNAL_ENV' | 'DOTENV_FILE' | 'MISSING';
+export type EnvPresenceFlag = 'PRESENT' | 'MISSING';
 
 export interface EnvLoadDiagnostics {
   projectRoot: string;
+  cwdMatchesProjectRoot: boolean;
   envFileFound: boolean;
+  envFileReadable: boolean;
+  envFilePermissionError: boolean;
   loadedFilesCount: number;
+  loadedFileNames: string[];
   loadedKeysCount: number;
   filledEmptyKeysCount: number;
   parseError: boolean;
   unparsedLinesDetected: boolean;
+  recoveredUnparsedKeysCount: number;
   duplicateEmptyOverwritePrevented: boolean;
+  reloadedFromDiskCount: number;
+}
+
+const INVISIBLE_CHARS_RE = /[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]/g;
+const ANSI_ESCAPE_RE = /\x1B\[[0-9;?]*[ -/]*[@-~]/g;
+const CONTROL_CHARS_EXCEPT_NEWLINE_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+
+/**
+ * Strips terminal ANSI escape codes, UTF-8 BOM, zero-width/bidi invisible chars,
+ * and stray non-newline control characters without mutating real secret content.
+ */
+export function stripInvisibleEnvNoise(value: string): string {
+  return value
+    .replace(ANSI_ESCAPE_RE, '')
+    .replace(INVISIBLE_CHARS_RE, '')
+    .replace(CONTROL_CHARS_EXCEPT_NEWLINE_RE, '')
+    .replace(/^[\s\u00A0]+|[\s\u00A0]+$/g, '');
+}
+
+/**
+ * Returns true if an env value is missing, whitespace-only, invisible-chars-only,
+ * or consists solely of empty quotes (e.g. `""`, `''`, `“”`) that would evaluate
+ * to empty after payment config normalization.
+ */
+export function isEffectivelyEmptyEnvValue(value: string | undefined): boolean {
+  if (typeof value !== 'string') return true;
+  const cleaned = stripInvisibleEnvNoise(value)
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .trim();
+  return cleaned.length === 0;
+}
+
+function safeRealpath(dirPath: string): string {
+  try {
+    return fs.realpathSync(dirPath);
+  } catch {
+    return path.resolve(dirPath);
+  }
 }
 
 const diagnostics: EnvLoadDiagnostics = {
   projectRoot: PROJECT_ROOT,
+  cwdMatchesProjectRoot: safeRealpath(process.cwd()) === safeRealpath(PROJECT_ROOT),
   envFileFound: false,
+  envFileReadable: false,
+  envFilePermissionError: false,
   loadedFilesCount: 0,
+  loadedFileNames: [],
   loadedKeysCount: 0,
   filledEmptyKeysCount: 0,
   parseError: false,
   unparsedLinesDetected: false,
+  recoveredUnparsedKeysCount: 0,
   duplicateEmptyOverwritePrevented: false,
+  reloadedFromDiskCount: 0,
 };
 
 const dotenvLoadedKeys = new Set<string>();
+const envFilePresentKeys = new Set<string>();
 let initialized = false;
+let lastFileSignature = '';
+let lastSignatureCheckAt = 0;
 
 function sanitizeEnvContent(raw: string): string {
-  // Strip UTF-8 BOM and normalize invisible spaces around KEY= assignments (common with mobile editors)
+  // Strip UTF-8 BOM, ANSI escapes, zero-width chars, and normalize `export KEY =` lines
   return raw
     .replace(/^\uFEFF/, '')
+    .replace(ANSI_ESCAPE_RE, '')
     .split(/\r?\n/)
     .map((line) =>
-      line.replace(
-        /^([\s\u00A0\u200B-\u200D]*)(?:export[\s\u00A0]+)?([A-Za-z_][A-Za-z0-9_]*)([\s\u00A0\u200B-\u200D]*=)/,
-        (_m, _lead, key) => `${key}=`,
-      ),
+      line
+        .replace(/^[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]+/, '')
+        .replace(
+          /^([\s\u00A0\u200B-\u200F\u202A-\u202E\u2060\uFEFF]*)(?:export[\s\u00A0]+)?([A-Za-z_][A-Za-z0-9_]*)([\s\u00A0\u200B-\u200F\u202A-\u202E\u2060\uFEFF]*=)/,
+          (_m, _lead, key) => `${key}=`,
+        ),
     )
     .join('\n');
+}
+
+function cleanParsedValue(value: string): string {
+  return value.replace(ANSI_ESCAPE_RE, '').replace(INVISIBLE_CHARS_RE, '');
 }
 
 function parseEnvSafely(rawContent: string): {
   parsed: Record<string, string>;
   unparsedLinesDetected: boolean;
+  recoveredUnparsedKeysCount: number;
   duplicateEmptyOverwritePrevented: boolean;
 } {
   const sanitized = sanitizeEnvContent(rawContent);
-  const parsed = dotenv.parse(sanitized);
+  const rawParsed = dotenv.parse(sanitized);
+  const parsed: Record<string, string> = {};
+  for (const [k, v] of Object.entries(rawParsed)) {
+    parsed[k] = cleanParsedValue(v);
+  }
 
   let unparsedLinesDetected = false;
+  let recoveredUnparsedKeysCount = 0;
   let duplicateEmptyOverwritePrevented = false;
 
   const lines = sanitized.split('\n');
-  const firstNonEmptyLineByKey = new Map<string, string>();
+  const lastNonEmptyValueByKey = new Map<string, string>();
   const declaredKeys = new Set<string>();
 
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) continue;
-    const match = trimmed.match(/^([A-Z][A-Z0-9_]*)=(.*)$/);
+    const match = trimmed.match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/);
     if (!match) continue;
     const key = match[1];
     const rhs = match[2].trim();
     declaredKeys.add(key);
-    if (rhs && !rhs.startsWith('#') && !firstNonEmptyLineByKey.has(key)) {
-      firstNonEmptyLineByKey.set(key, trimmed);
+
+    if (rhs && !rhs.startsWith('#')) {
+      const singleParsed = dotenv.parse(trimmed);
+      const singleVal = cleanParsedValue(singleParsed[key] ?? '');
+      if (!isEffectivelyEmptyEnvValue(singleVal)) {
+        lastNonEmptyValueByKey.set(key, singleVal);
+      }
     }
   }
 
@@ -80,18 +151,24 @@ function parseEnvSafely(rawContent: string): {
     if (!(key in parsed)) {
       // Typically happens when an unclosed quote on an earlier line swallowed subsequent variables
       unparsedLinesDetected = true;
-    } else if (parsed[key].trim() === '' && firstNonEmptyLineByKey.has(key)) {
-      // Prevent a trailing empty duplicate (e.g. `BRIDGE_PAY_API_KEY=`) from wiping out an earlier populated value
-      const singleParsed = dotenv.parse(firstNonEmptyLineByKey.get(key)!);
-      const recovered = (singleParsed[key] || '').trim();
-      if (recovered) {
-        parsed[key] = singleParsed[key];
-        duplicateEmptyOverwritePrevented = true;
+      if (lastNonEmptyValueByKey.has(key)) {
+        parsed[key] = lastNonEmptyValueByKey.get(key)!;
+        recoveredUnparsedKeysCount += 1;
       }
+    } else if (isEffectivelyEmptyEnvValue(parsed[key]) && lastNonEmptyValueByKey.has(key)) {
+      // Prevent a trailing empty duplicate (e.g. `BRIDGE_PAY_API_KEY=` or `BRIDGE_PAY_API_KEY=""`)
+      // from wiping out an earlier populated value
+      parsed[key] = lastNonEmptyValueByKey.get(key)!;
+      duplicateEmptyOverwritePrevented = true;
     }
   }
 
-  return { parsed, unparsedLinesDetected, duplicateEmptyOverwritePrevented };
+  return {
+    parsed,
+    unparsedLinesDetected,
+    recoveredUnparsedKeysCount,
+    duplicateEmptyOverwritePrevented,
+  };
 }
 
 function resolveCandidateEnvFiles(explicitPath?: string, targetEnv: NodeJS.ProcessEnv = process.env): string[] {
@@ -99,39 +176,69 @@ function resolveCandidateEnvFiles(explicitPath?: string, targetEnv: NodeJS.Proce
     return [path.resolve(explicitPath)];
   }
 
-  const isProd = (targetEnv.NODE_ENV || '').trim().toLowerCase() === 'production';
+  const candidates: string[] = [];
+  const seenRealPaths = new Set<string>();
+  const addCandidateIfFile = (fullPath: string) => {
+    const resolved = path.resolve(fullPath);
+    try {
+      if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) {
+        const canonical = safeRealpath(resolved);
+        if (!seenRealPaths.has(canonical)) {
+          seenRealPaths.add(canonical);
+          candidates.push(resolved);
+        }
+      }
+    } catch {
+      // Ignore inaccessible paths during discovery
+    }
+  };
+
+  // Explicit env file pointer (e.g., passed by PM2 ecosystem.config.cjs)
+  const configuredEnvFile = stripInvisibleEnvNoise(targetEnv.BRIDGE_ENV_FILE || '');
+  if (configuredEnvFile) {
+    addCandidateIfFile(configuredEnvFile);
+  }
+
+  const isProd = stripInvisibleEnvNoise(targetEnv.NODE_ENV || '').toLowerCase() === 'production';
   const fileOrder = isProd
     ? ['.env.production.local', '.env.local', '.env.production', '.env']
     : ['.env.local', '.env'];
 
   const roots = Array.from(new Set([PROJECT_ROOT, path.resolve(process.cwd())]));
-  const candidates: string[] = [];
-
   for (const root of roots) {
     for (const filename of fileOrder) {
-      const fullPath = path.resolve(root, filename);
-      try {
-        if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) {
-          candidates.push(fullPath);
-        }
-      } catch {
-        // Ignore inaccessible paths
-      }
+      addCandidateIfFile(path.resolve(root, filename));
     }
   }
 
   return candidates;
 }
 
+function computeFilesSignature(files: string[]): string {
+  if (files.length === 0) return 'NONE';
+  return files
+    .map((filePath) => {
+      try {
+        const st = fs.statSync(filePath);
+        return `${filePath}:${st.ino}:${st.mtimeMs}:${st.size}`;
+      } catch {
+        return `${filePath}:ERR`;
+      }
+    })
+    .join('|');
+}
+
 /**
  * Loads environment variables from the project root `.env` files regardless of process.cwd().
  * Priority order:
  *   1. Non-empty external runtime environment variables (AI Studio, Docker, PM2, systemd)
- *   2. .env.production.local / .env.local / .env.production (when present)
- *   3. .env at project root (or process.cwd() fallback)
+ *   2. Explicit BRIDGE_ENV_FILE (when provided)
+ *   3. .env.production.local / .env.local / .env.production (when present)
+ *   4. .env at project root (or process.cwd() fallback)
  *
  * - Never overwrites a non-empty external variable.
- * - Recovers variables that are missing OR present as empty/whitespace strings in process.env (PM2 pitfall).
+ * - Recovers variables that are missing OR present as empty/whitespace/empty-quote strings in process.env (PM2 pitfall).
+ * - Recovers valid single-line variables even if an unrelated earlier line has an unclosed quote.
  * - Never logs or exposes any secret values.
  */
 export function loadProjectEnv(options?: {
@@ -143,36 +250,56 @@ export function loadProjectEnv(options?: {
   const isCustomTarget = Boolean(options?.envFilePath || options?.targetEnv);
 
   if (!isCustomTarget && initialized && !options?.force) {
-    return { ...diagnostics };
+    return { ...diagnostics, loadedFileNames: [...diagnostics.loadedFileNames] };
   }
 
   const existingFiles = resolveCandidateEnvFiles(options?.envFilePath, targetEnv);
 
   const result: EnvLoadDiagnostics = {
     projectRoot: PROJECT_ROOT,
+    cwdMatchesProjectRoot: safeRealpath(process.cwd()) === safeRealpath(PROJECT_ROOT),
     envFileFound: existingFiles.length > 0,
+    envFileReadable: false,
+    envFilePermissionError: false,
     loadedFilesCount: 0,
+    loadedFileNames: [],
     loadedKeysCount: 0,
     filledEmptyKeysCount: 0,
     parseError: false,
     unparsedLinesDetected: false,
+    recoveredUnparsedKeysCount: 0,
     duplicateEmptyOverwritePrevented: false,
+    reloadedFromDiskCount: isCustomTarget ? 0 : diagnostics.reloadedFromDiskCount,
   };
 
   if (!isCustomTarget && options?.force) {
+    // Clear only keys previously loaded from .env so updated/removed entries refresh cleanly,
+    // without EVER touching external runtime variables.
+    for (const prevKey of dotenvLoadedKeys) {
+      delete targetEnv[prevKey];
+    }
     dotenvLoadedKeys.clear();
+    envFilePresentKeys.clear();
   }
 
   for (const envPath of existingFiles) {
     try {
       const rawContent = fs.readFileSync(envPath, 'utf8');
-      const { parsed, unparsedLinesDetected, duplicateEmptyOverwritePrevented } = parseEnvSafely(rawContent);
+      result.envFileReadable = true;
+      const {
+        parsed,
+        unparsedLinesDetected,
+        recoveredUnparsedKeysCount,
+        duplicateEmptyOverwritePrevented,
+      } = parseEnvSafely(rawContent);
       result.loadedFilesCount += 1;
+      result.loadedFileNames.push(path.basename(envPath));
 
       if (unparsedLinesDetected) {
         result.unparsedLinesDetected = true;
+        result.recoveredUnparsedKeysCount += recoveredUnparsedKeysCount;
         console.warn(
-          '[BRIDGE Env] Certaines lignes de .env n’ont pas pu être analysées (vérifiez qu’aucun guillemet n’est resté ouvert dans le fichier).',
+          '[BRIDGE Env] Certaines lignes de .env n’ont pas pu être analysées normalement (vérifiez qu’aucun guillemet n’est resté ouvert dans le fichier).',
         );
       }
       if (duplicateEmptyOverwritePrevented) {
@@ -183,13 +310,18 @@ export function loadProjectEnv(options?: {
         const cleanKey = key.trim();
         if (!cleanKey) continue;
 
+        const valueIsNonEmpty = !isEffectivelyEmptyEnvValue(value);
+        if (valueIsNonEmpty && !isCustomTarget) {
+          envFilePresentKeys.add(cleanKey);
+        }
+
         const existing = targetEnv[cleanKey];
-        const hasExistingNonEmpty = typeof existing === 'string' && existing.trim().length > 0;
+        const hasExistingNonEmpty = !isEffectivelyEmptyEnvValue(existing);
         if (hasExistingNonEmpty) {
           continue;
         }
 
-        if (value.trim().length > 0) {
+        if (valueIsNonEmpty) {
           if (typeof existing === 'string') {
             result.filledEmptyKeysCount += 1;
           }
@@ -200,25 +332,62 @@ export function loadProjectEnv(options?: {
           }
         }
       }
-    } catch {
-      result.parseError = true;
-      console.warn('[BRIDGE Env] Impossible de lire ou d’analyser le fichier .env à la racine du projet.');
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'EACCES' || code === 'EPERM') {
+        result.envFilePermissionError = true;
+        console.warn(
+          '[BRIDGE Env] Accès refusé lors de la lecture du fichier .env (vérifiez le propriétaire et les permissions chmod 600 pour l’utilisateur PM2/Node).',
+        );
+      } else {
+        result.parseError = true;
+        console.warn('[BRIDGE Env] Impossible de lire ou d’analyser le fichier .env à la racine du projet.');
+      }
     }
   }
 
   if (!isCustomTarget) {
     Object.assign(diagnostics, result);
+    lastFileSignature = computeFilesSignature(existingFiles);
+    lastSignatureCheckAt = Date.now();
     initialized = true;
   }
 
-  return result;
+  return { ...result, loadedFileNames: [...result.loadedFileNames] };
+}
+
+/**
+ * Lightweight, throttled check that reloads `.env` automatically if the file on disk
+ * was created or modified after process startup (e.g. via scripts/configure-vps-secrets.mjs).
+ * Never overwrites non-empty external environment variables and never logs secret values.
+ */
+export function syncProjectEnvIfChanged(forceCheck = false): boolean {
+  if (!initialized) {
+    loadProjectEnv();
+    return true;
+  }
+  const now = Date.now();
+  if (!forceCheck && now - lastSignatureCheckAt < 1500) {
+    return false;
+  }
+  lastSignatureCheckAt = now;
+
+  const existingFiles = resolveCandidateEnvFiles(undefined, process.env);
+  const nextSignature = computeFilesSignature(existingFiles);
+  if (nextSignature === lastFileSignature) {
+    return false;
+  }
+
+  diagnostics.reloadedFromDiskCount += 1;
+  loadProjectEnv({ force: true });
+  return true;
 }
 
 export function getEnvLoadDiagnostics(): EnvLoadDiagnostics {
   if (!initialized) {
     loadProjectEnv();
   }
-  return { ...diagnostics };
+  return { ...diagnostics, loadedFileNames: [...diagnostics.loadedFileNames] };
 }
 
 /**
@@ -229,13 +398,33 @@ export function getEnvVarSource(key: string, targetEnv: NodeJS.ProcessEnv = proc
     loadProjectEnv();
   }
   const val = targetEnv[key];
-  if (typeof val !== 'string' || val.trim().length === 0) {
+  if (isEffectivelyEmptyEnvValue(val)) {
     return 'MISSING';
   }
   if (targetEnv === process.env && dotenvLoadedKeys.has(key)) {
     return 'DOTENV_FILE';
   }
   return 'EXTERNAL_ENV';
+}
+
+/**
+ * Reports strictly PRESENT or MISSING for a key in the loaded `.env` file(s) on disk (never its value).
+ */
+export function getEnvFileVarPresence(key: string): EnvPresenceFlag {
+  if (!initialized) {
+    loadProjectEnv();
+  }
+  return envFilePresentKeys.has(key) ? 'PRESENT' : 'MISSING';
+}
+
+/**
+ * Reports strictly PRESENT or MISSING for a key in `process.env` right now (never its value).
+ */
+export function getProcessEnvVarPresence(key: string, targetEnv: NodeJS.ProcessEnv = process.env): EnvPresenceFlag {
+  if (!initialized && targetEnv === process.env) {
+    loadProjectEnv();
+  }
+  return isEffectivelyEmptyEnvValue(targetEnv[key]) ? 'MISSING' : 'PRESENT';
 }
 
 // Auto-execute once on module import

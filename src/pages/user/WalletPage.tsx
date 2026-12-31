@@ -94,7 +94,7 @@ export const WalletPage: React.FC<WalletPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/app/deposit')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
             >
               <Plus className="w-4 h-4" />
               <span>Déposer des fonds</span>
@@ -102,7 +102,7 @@ export const WalletPage: React.FC<WalletPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/app/send-money?scan=1')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#0B1F3A] dark:bg-slate-800 night:bg-[#101A33] text-white rounded-xl hover:bg-[#1D63ED] border border-transparent dark:border-slate-700 night:border-[#25365C] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#0B1F3A] dark:bg-slate-800 night:bg-[#101A33] text-white rounded-[12px] hover:bg-[#1D63ED] border border-transparent dark:border-slate-700 night:border-[#1E2E4F] transition-colors cursor-pointer"
             >
               <ScanLine className="w-3.5 h-3.5" />
               <span>Payer par QR Code</span>
@@ -110,7 +110,7 @@ export const WalletPage: React.FC<WalletPageProps> = ({
             <button
               type="button"
               onClick={() => onNavigate('/app/send-money')}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] bg-white dark:bg-slate-900 night:bg-[#0B1224] rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] bg-white dark:bg-[#111829] night:bg-[#0A1122] rounded-[12px] hover:bg-[#F7F8FC] dark:hover:bg-slate-800 night:hover:bg-[#101A33] transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               <span>Transférer</span>
@@ -242,7 +242,7 @@ export const WalletPage: React.FC<WalletPageProps> = ({
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as 'ALL' | 'CREDIT' | 'DEBIT')}
-              className="px-3 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+              className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
             >
               <option value="ALL">Tous les sens</option>
               <option value="CREDIT">CREDIT uniquement</option>
@@ -253,7 +253,7 @@ export const WalletPage: React.FC<WalletPageProps> = ({
               onChange={(e) =>
                 setBucketFilter(e.target.value as 'ALL' | 'AVAILABLE' | 'PENDING' | 'BLOCKED')
               }
-              className="px-3 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+              className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
             >
               <option value="ALL">Tous les comptes</option>
               <option value="AVAILABLE">AVAILABLE</option>
@@ -288,7 +288,7 @@ export const WalletPage: React.FC<WalletPageProps> = ({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-slate-50/90 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+              <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                 <tr>
                   <th className="px-4 py-3">Référence</th>
                   <th className="px-4 py-3">Sens</th>

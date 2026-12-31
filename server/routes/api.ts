@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { getEnvLoadDiagnostics } from '../config/loadEnv.ts';
+import {
+  getEnvFileVarPresence,
+  getEnvLoadDiagnostics,
+  getProcessEnvVarPresence,
+  syncProjectEnvIfChanged,
+} from '../config/loadEnv.ts';
 import { getPaymentConfig } from '../config/payment.ts';
 import {
   adminDb,
@@ -149,6 +154,7 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
 });
 
 apiRouter.get('/providers/status', (req: Request, res: Response) => {
+  syncProjectEnvIfChanged();
   const cfg = getPaymentConfig();
   const envDiag = getEnvLoadDiagnostics();
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
@@ -174,10 +180,16 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
     isOtpSecretConfigured: cfg.isOtpSecretConfigured,
     envDiagnostics: {
       envFileFound: envDiag.envFileFound,
+      envFileReadable: envDiag.envFileReadable,
+      envFilePermissionError: envDiag.envFilePermissionError,
       loadedFilesCount: envDiag.loadedFilesCount,
+      loadedFileNames: envDiag.loadedFileNames,
+      cwdMatchesProjectRoot: envDiag.cwdMatchesProjectRoot,
       parseError: envDiag.parseError,
       unparsedLinesDetected: envDiag.unparsedLinesDetected,
+      recoveredUnparsedKeysCount: envDiag.recoveredUnparsedKeysCount,
       duplicateEmptyOverwritePrevented: envDiag.duplicateEmptyOverwritePrevented,
+      reloadedFromDiskCount: envDiag.reloadedFromDiskCount,
       variables: {
         NODE_ENV: cfg.isProd ? 'PRESENT' : process.env.NODE_ENV ? 'PRESENT' : 'MISSING',
         APP_URL: cfg.isAppUrlConfigured ? 'PRESENT' : 'MISSING',
@@ -187,6 +199,18 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
           cfg.bridgePay.envPresence.BRIDGE_PAY_WEBHOOK_SECRET === 'MISSING' ? 'MISSING' : 'PRESENT',
         BRIDGE_PAY_API_URL: cfg.bridgePay.envPresence.BRIDGE_PAY_API_URL === 'MISSING' ? 'MISSING' : 'PRESENT',
         OTP_SECRET: cfg.isOtpSecretConfigured ? 'PRESENT' : 'MISSING',
+      },
+      envFileVariables: {
+        APP_URL: getEnvFileVarPresence('APP_URL'),
+        BRIDGE_PAY_ENV: getEnvFileVarPresence('BRIDGE_PAY_ENV'),
+        BRIDGE_PAY_API_KEY: getEnvFileVarPresence('BRIDGE_PAY_API_KEY'),
+        BRIDGE_PAY_WEBHOOK_SECRET: getEnvFileVarPresence('BRIDGE_PAY_WEBHOOK_SECRET'),
+        BRIDGE_PAY_API_URL: getEnvFileVarPresence('BRIDGE_PAY_API_URL'),
+      },
+      processEnvVariables: {
+        BRIDGE_PAY_ENV: getProcessEnvVarPresence('BRIDGE_PAY_ENV'),
+        BRIDGE_PAY_API_KEY: getProcessEnvVarPresence('BRIDGE_PAY_API_KEY'),
+        BRIDGE_PAY_WEBHOOK_SECRET: getProcessEnvVarPresence('BRIDGE_PAY_WEBHOOK_SECRET'),
       },
       sources: {
         BRIDGE_PAY_ENV: cfg.bridgePay.envPresence.BRIDGE_PAY_ENV,

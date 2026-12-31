@@ -184,45 +184,54 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
     }
   };
 
+  const cardClass =
+    'bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[22px] p-7 sm:p-9 shadow-[0_8px_32px_rgba(11,31,58,0.06)] dark:shadow-none';
+  const inputClass =
+    'w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-[12px] focus:bg-white dark:focus:bg-[#111829]';
+  const primaryBtnClass =
+    'w-full py-3 text-sm font-semibold bg-[#1D63ED] hover:bg-[#0B1F3A] dark:hover:bg-blue-500 text-white rounded-[12px] transition-colors cursor-pointer shadow-[0_4px_14px_rgba(29,99,237,0.2)] disabled:opacity-60';
+  const secondaryBtnClass =
+    'w-full py-2.5 px-4 border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-[12px] text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 bg-white dark:bg-[#0E1627] hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center gap-2.5 transition-colors cursor-pointer';
+
   if (mode === 'verify-email') {
     return (
       <div className="max-w-lg mx-auto px-4 py-16">
-        <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-8 text-center">
-          <div className="mx-auto w-12 h-12 rounded-lg bg-blue-50 dark:bg-blue-950/60 night:bg-blue-950/60 text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 flex items-center justify-center mb-4">
+        <div className={`${cardClass} text-center`}>
+          <div className="mx-auto w-12 h-12 rounded-[14px] bg-[#EEF4FF] dark:bg-[#1D63ED]/15 text-[#1D63ED] dark:text-blue-400 flex items-center justify-center mb-5">
             <Mail className="w-6 h-6" />
           </div>
-          <h1 className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+          <h1 className="font-display text-2xl font-semibold text-[#0B1F3A] dark:text-slate-100">
             Vérification de votre adresse e-mail
           </h1>
-          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] leading-relaxed">
+          <p className="mt-3 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
             <span>
               {firebaseUser?.emailVerified
                 ? `Votre adresse (${firebaseUser.email}) est vérifiée.`
                 : `Un lien de confirmation a été envoyé à ${firebaseUser?.email || 'votre adresse e-mail'}. Confirmez votre boîte de réception pour débloquer toutes les opérations financières.`}
             </span>
           </p>
-          <div className="mt-6 flex flex-col sm:flex-row gap-3 justify-center">
+          <div className="mt-7 flex flex-col sm:flex-row gap-3 justify-center">
             <button
               type="button"
               onClick={async () => {
                 await triggerEmailVerification();
                 setInfo('E-mail de vérification renvoyé.');
               }}
-              className="px-4 py-2.5 text-sm font-semibold border border-slate-300 dark:border-slate-700 night:border-[#25365C] text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF] rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+              className="px-4 py-2.5 text-sm font-semibold border border-slate-200 dark:border-slate-700 text-[#0B1F3A] dark:text-slate-200 rounded-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer transition-colors"
             >
               Renvoyer l’e-mail
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/app/dashboard')}
-              className="px-5 py-2.5 text-sm font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] dark:hover:bg-blue-500 night:bg-[#1D63ED] night:hover:bg-blue-500 text-white rounded-lg hover:bg-[#1D4ED8] cursor-pointer"
+              className="px-5 py-2.5 text-sm font-semibold bg-[#1D63ED] hover:bg-[#0B1F3A] dark:hover:bg-blue-500 text-white rounded-[12px] cursor-pointer transition-colors"
             >
               Accéder à mon espace
             </button>
           </div>
           {welcomeStatus && (
             <div
-              className={`mt-5 p-3 rounded-lg border text-xs text-left ${
+              className={`mt-5 p-3.5 rounded-[14px] border text-xs text-left ${
                 welcomeStatus.sent
                   ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
                   : 'bg-blue-50 dark:bg-blue-950/40 border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200'
@@ -249,20 +258,20 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                   setLoadingPreview(false);
                 }
               }}
-              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D4ED8] dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-60"
+              className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-60"
             >
               <Eye className="w-3.5 h-3.5" />
               <span>{loadingPreview ? 'Chargement...' : 'Voir l’e-mail de bienvenue'}</span>
             </button>
           )}
-          {info && <p className="mt-4 text-xs text-emerald-700 dark:text-emerald-400 night:text-emerald-400 font-medium">{info}</p>}
+          {info && <p className="mt-4 text-xs text-emerald-700 dark:text-emerald-400 font-medium">{info}</p>}
         </div>
 
         {welcomePreviewHtml && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
-            <div className="w-full max-w-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl overflow-hidden shadow-2xl">
+            <div className="w-full max-w-2xl bg-white dark:bg-[#111829] border border-slate-200 dark:border-slate-700 rounded-[20px] overflow-hidden shadow-2xl">
               <div className="px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                <span className="text-sm font-bold text-[#0B1F3A] dark:text-slate-100">
+                <span className="text-sm font-semibold text-[#0B1F3A] dark:text-slate-100">
                   Aperçu — E-mail de bienvenue BRIDGE
                 </span>
                 <button
@@ -290,14 +299,16 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
   if (mode === 'verify-otp') {
     return (
       <div className="max-w-md mx-auto px-4 py-16">
-        <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-7">
-          <h1 className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">Vérification OTP</h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+        <div className={cardClass}>
+          <h1 className="font-display text-2xl font-semibold text-[#0B1F3A] dark:text-slate-100">
+            Vérification OTP
+          </h1>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
             Testez ou validez un code à usage unique envoyé par SMS ou e-mail.
           </p>
-          <div className="mt-5 space-y-4">
+          <div className="mt-6 space-y-4">
             <div>
-              <label htmlFor="standalone-otp" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
+              <label htmlFor="standalone-otp" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                 E-mail ou numéro de téléphone
               </label>
               <input
@@ -306,7 +317,7 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                 value={standaloneOtpTarget}
                 onChange={(e) => setStandaloneOtpTarget(e.target.value)}
                 placeholder="ex: nom@exemple.com ou +2376..."
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                className={inputClass}
               />
             </div>
             <button
@@ -321,17 +332,17 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                 setOtpPurpose('LOGIN');
                 setOtpOpen(true);
               }}
-              className="w-full py-2.5 text-sm font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] dark:hover:bg-blue-500 night:bg-[#1D63ED] night:hover:bg-blue-500 text-white rounded-lg hover:bg-[#1D4ED8] cursor-pointer"
+              className={primaryBtnClass}
             >
               Envoyer un code OTP
             </button>
             {info && (
-              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 night:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 night:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 night:border-emerald-800 rounded-lg px-3 py-2">
+              <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-[12px] px-3.5 py-2.5">
                 {info}
               </p>
             )}
             {error && (
-              <p className="text-xs font-medium text-red-700 dark:text-red-300 night:text-red-300 bg-red-50 dark:bg-red-950/40 night:bg-red-950/40 border border-red-200 dark:border-red-800 night:border-red-800 rounded-lg px-3 py-2">
+              <p className="text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-[12px] px-3.5 py-2.5">
                 {error}
               </p>
             )}
@@ -355,14 +366,16 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
   if (mode === 'forgot-password') {
     return (
       <div className="max-w-md mx-auto px-4 py-16">
-        <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-7">
-          <h1 className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">Mot de passe oublié</h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+        <div className={cardClass}>
+          <h1 className="font-display text-2xl font-semibold text-[#0B1F3A] dark:text-slate-100">
+            Mot de passe oublié
+          </h1>
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
             Entrez votre adresse e-mail pour recevoir un lien sécurisé de réinitialisation.
           </p>
-          <form onSubmit={handleForgotPassword} className="mt-5 space-y-4">
+          <form onSubmit={handleForgotPassword} className="mt-6 space-y-4">
             <div>
-              <label htmlFor="reset-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
+              <label htmlFor="reset-email" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                 Adresse e-mail
               </label>
               <input
@@ -371,16 +384,20 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                className={inputClass}
               />
             </div>
-            {error && <p className="text-xs text-red-700 dark:text-red-300 night:text-red-300 bg-red-50 dark:bg-red-950/40 night:bg-red-950/40 border border-red-200 dark:border-red-800 night:border-red-800 p-2.5 rounded-lg">{error}</p>}
-            {info && <p className="text-xs text-emerald-700 dark:text-emerald-300 night:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 night:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 night:border-emerald-800 p-2.5 rounded-lg">{info}</p>}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 text-sm font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] dark:hover:bg-blue-500 night:bg-[#1D63ED] night:hover:bg-blue-500 text-white rounded-lg hover:bg-[#1D4ED8] cursor-pointer"
-            >
+            {error && (
+              <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 p-3 rounded-[12px]">
+                {error}
+              </p>
+            )}
+            {info && (
+              <p className="text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 p-3 rounded-[12px]">
+                {info}
+              </p>
+            )}
+            <button type="submit" disabled={loading} className={primaryBtnClass}>
               <span>{loading ? 'Envoi...' : 'Réinitialiser le mot de passe'}</span>
             </button>
           </form>
@@ -391,12 +408,12 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
 
   if (mode === 'register') {
     return (
-      <div className="max-w-2xl mx-auto px-4 py-12">
-        <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6 sm:p-8">
-          <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+      <div className="max-w-2xl mx-auto px-4 py-12 sm:py-16">
+        <div className={cardClass}>
+          <h1 className="font-display text-2xl sm:text-[28px] font-semibold text-[#0B1F3A] dark:text-slate-100">
             Créer un compte BRIDGE
           </h1>
-          <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+          <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
             Rejoignez la plateforme panafricaine de transferts et paiements sécurisés.
           </p>
 
@@ -404,73 +421,73 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
             type="button"
             onClick={() => handleGoogleAuth(false)}
             disabled={loading}
-            className="mt-6 w-full py-2.5 px-4 border border-slate-300 dark:border-slate-700 night:border-[#25365C] rounded-lg text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] bg-white dark:bg-slate-950 night:bg-[#070D1B] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] flex items-center justify-center gap-2.5 transition-colors cursor-pointer"
+            className={`mt-6 ${secondaryBtnClass}`}
           >
-            <UserCheck className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 night:text-blue-400" />
+            <UserCheck className="w-4 h-4 text-[#1D63ED] dark:text-blue-400" />
             Inscription rapide avec Google
           </button>
 
-          <div className="my-6 flex items-center gap-3 text-xs text-slate-400 dark:text-slate-500 night:text-[#8DA2CB]">
-            <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800 night:bg-[#1E2E4F]" />
+          <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
+            <span className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800" />
             <span>ou formulaire complet</span>
-            <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800 night:bg-[#1E2E4F]" />
+            <span className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800" />
           </div>
 
           <form onSubmit={handleRegisterSubmit} className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">Nom</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Nom</label>
                 <input
                   type="text"
                   required
                   value={regForm.lastName}
                   onChange={(e) => setRegForm({ ...regForm, lastName: e.target.value })}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                  className={inputClass}
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">Prénom</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Prénom</label>
                 <input
                   type="text"
                   required
                   value={regForm.firstName}
                   onChange={(e) => setRegForm({ ...regForm, firstName: e.target.value })}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                  className={inputClass}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">Téléphone</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Téléphone</label>
                 <input
                   type="tel"
                   required
                   placeholder="+237 6XX XXX XXX"
                   value={regForm.phone}
                   onChange={(e) => setRegForm({ ...regForm, phone: e.target.value })}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                  className={inputClass}
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">E-mail</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">E-mail</label>
                 <input
                   type="email"
                   required
                   value={regForm.email}
                   onChange={(e) => setRegForm({ ...regForm, email: e.target.value })}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                  className={inputClass}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">Pays</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Pays</label>
                 <select
                   value={regForm.country}
                   onChange={(e) => setRegForm({ ...regForm, country: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] rounded-lg bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+                  className={inputClass}
                 >
                   {DEFAULT_COUNTRIES.map((c) => (
                     <option key={c.code} value={c.code}>
@@ -480,77 +497,77 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
                 </select>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">Ville</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Ville</label>
                 <input
                   type="text"
                   required
                   value={regForm.city}
                   onChange={(e) => setRegForm({ ...regForm, city: e.target.value })}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                  className={inputClass}
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">Date de naissance</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Date de naissance</label>
                 <input
                   type="date"
                   required
                   value={regForm.birthDate}
                   onChange={(e) => setRegForm({ ...regForm, birthDate: e.target.value })}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                  className={inputClass}
                 />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">Mot de passe</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Mot de passe</label>
                 <input
                   type="password"
                   required
                   minLength={8}
                   value={regForm.password}
                   onChange={(e) => setRegForm({ ...regForm, password: e.target.value })}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                  className={inputClass}
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">Confirmation</label>
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">Confirmation</label>
                 <input
                   type="password"
                   required
                   minLength={8}
                   value={regForm.confirmPassword}
                   onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })}
-                  className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                  className={inputClass}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
                 Code de parrainage (facultatif)
               </label>
               <input
                 type="text"
                 value={regForm.referralCode}
                 onChange={(e) => setRegForm({ ...regForm, referralCode: e.target.value })}
-                className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+                className={inputClass}
               />
             </div>
 
-            <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] cursor-pointer">
+            <label className="flex items-start gap-2.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer pt-1">
               <input
                 type="checkbox"
                 checked={regForm.acceptTerms}
                 onChange={(e) => setRegForm({ ...regForm, acceptTerms: e.target.checked })}
                 className="mt-0.5 rounded border-slate-300 dark:border-slate-700"
               />
-              <span>
+              <span className="leading-relaxed">
                 J’accepte les{' '}
                 <button
                   type="button"
                   onClick={() => onNavigate('/terms')}
-                  className="text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 font-semibold underline cursor-pointer"
+                  className="text-[#1D63ED] dark:text-blue-400 font-semibold hover:underline cursor-pointer"
                 >
                   Conditions Générales d’Utilisation
                 </button>{' '}
@@ -559,27 +576,23 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
             </label>
 
             {error && (
-              <div className="flex items-start gap-2 text-xs text-red-700 dark:text-red-300 night:text-red-300 bg-red-50 dark:bg-red-950/40 night:bg-red-950/40 border border-red-200 dark:border-red-800 night:border-red-800 rounded-lg p-3">
+              <div className="flex items-start gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-[12px] p-3.5">
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{error}</span>
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-2.5 text-sm font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] dark:hover:bg-blue-500 night:bg-[#1D63ED] night:hover:bg-blue-500 text-white rounded-lg hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-            >
+            <button type="submit" disabled={loading} className={primaryBtnClass}>
               <span>{loading ? 'Création du compte...' : 'Créer mon compte et accéder au tableau de bord'}</span>
             </button>
           </form>
 
-          <p className="mt-5 text-center text-xs text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]">
+          <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
             Déjà inscrit ?{' '}
             <button
               type="button"
               onClick={() => onNavigate('/login')}
-              className="font-semibold text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 hover:underline cursor-pointer"
+              className="font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline cursor-pointer"
             >
               Se connecter
             </button>
@@ -592,56 +605,56 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
   // login or admin-login
   const isAdminLogin = mode === 'admin-login';
   return (
-    <div className="max-w-md mx-auto px-4 py-14">
-      <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-6 sm:p-8">
-        <div className="flex items-center gap-2 text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 text-xs font-semibold mb-2">
-          <Lock className="w-4 h-4" />
+    <div className="max-w-md mx-auto px-4 py-14 sm:py-20">
+      <div className={cardClass}>
+        <div className="flex items-center gap-2 text-[#1D63ED] dark:text-blue-400 text-xs font-semibold mb-2.5">
+          <Lock className="w-3.5 h-3.5" />
           <span>{isAdminLogin ? 'Console d’administration BRIDGE' : 'Espace sécurisé BRIDGE'}</span>
         </div>
-        <h1 className="font-display text-2xl font-extrabold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+        <h1 className="font-display text-2xl font-semibold text-[#0B1F3A] dark:text-slate-100">
           {isAdminLogin ? 'Connexion Administrateur' : 'Connexion à votre compte'}
         </h1>
-        <p className="mt-1.5 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+        <p className="mt-2 text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
           {isAdminLogin
             ? 'Accès réservé aux opérateurs autorisés et supervisé par journal d’audit.'
             : 'Accédez à votre portefeuille, vos transferts et vos liens de paiement.'}
         </p>
 
         {firebaseUser && (
-          <div className="mt-4 p-3 bg-emerald-50 dark:bg-emerald-950/40 night:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 night:border-emerald-800 rounded-lg text-xs text-emerald-800 dark:text-emerald-300 night:text-emerald-300 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5">
-            <CheckCircle2 className="w-4 h-4 shrink-0" />
-            <span>Connecté en tant que {firebaseUser.email}</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => onNavigate(isAdminLogin && isAdmin ? '/admin/dashboard' : '/app/dashboard')}
-            className="font-semibold underline shrink-0 cursor-pointer"
-          >
-            Ouvrir
-          </button>
-        </div>
-      )}
+          <div className="mt-5 p-3.5 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-[12px] text-xs text-emerald-800 dark:text-emerald-300 flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span className="truncate">Connecté en tant que {firebaseUser.email}</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate(isAdminLogin && isAdmin ? '/admin/dashboard' : '/app/dashboard')}
+              className="font-semibold underline shrink-0 cursor-pointer"
+            >
+              Ouvrir
+            </button>
+          </div>
+        )}
 
-      <button
-        type="button"
-        onClick={() => handleGoogleAuth(isAdminLogin)}
-        disabled={loading}
-        className="mt-6 w-full py-2.5 px-4 border border-slate-300 dark:border-slate-700 night:border-[#25365C] rounded-lg text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] bg-white dark:bg-slate-950 night:bg-[#070D1B] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] flex items-center justify-center gap-2 transition-colors cursor-pointer"
-      >
-        <UserCheck className="w-4 h-4 text-[#1D4ED8] dark:text-blue-400 night:text-blue-400" />
-        <span>Continuer avec Google</span>
-      </button>
+        <button
+          type="button"
+          onClick={() => handleGoogleAuth(isAdminLogin)}
+          disabled={loading}
+          className={`mt-6 ${secondaryBtnClass}`}
+        >
+          <UserCheck className="w-4 h-4 text-[#1D63ED] dark:text-blue-400" />
+          <span>Continuer avec Google</span>
+        </button>
 
-        <div className="my-5 flex items-center gap-3 text-xs text-slate-400 dark:text-slate-500 night:text-[#8DA2CB]">
-          <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800 night:bg-[#1E2E4F]" />
+        <div className="my-6 flex items-center gap-3 text-xs text-slate-400">
+          <span className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800" />
           <span>ou par e-mail</span>
-          <span className="flex-1 h-px bg-slate-200 dark:bg-slate-800 night:bg-[#1E2E4F]" />
+          <span className="flex-1 h-px bg-slate-200/80 dark:bg-slate-800" />
         </div>
 
         <form onSubmit={handleEmailLogin} className="space-y-4">
           <div>
-            <label htmlFor="login-email" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
+            <label htmlFor="login-email" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
               Adresse e-mail
             </label>
             <input
@@ -650,18 +663,18 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
               required
               value={loginEmail}
               onChange={(e) => setLoginEmail(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+              className={inputClass}
             />
           </div>
           <div>
-            <div className="flex items-center justify-between mb-1">
-              <label htmlFor="login-password" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">
+            <div className="flex items-center justify-between mb-1.5">
+              <label htmlFor="login-password" className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                 Mot de passe
               </label>
               <button
                 type="button"
                 onClick={() => onNavigate('/forgot-password')}
-                className="text-xs text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 hover:underline cursor-pointer"
+                className="text-xs font-medium text-[#1D63ED] dark:text-blue-400 hover:underline cursor-pointer"
               >
                 Mot de passe oublié ?
               </button>
@@ -672,33 +685,29 @@ export const AuthPages: React.FC<AuthPagesProps> = ({ mode, onNavigate }) => {
               required
               value={loginPassword}
               onChange={(e) => setLoginPassword(e.target.value)}
-              className="w-full px-3.5 py-2 text-sm border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-lg"
+              className={inputClass}
             />
           </div>
 
           {error && (
-            <div className="flex items-start gap-2 text-xs text-red-700 dark:text-red-300 night:text-red-300 bg-red-50 dark:bg-red-950/40 night:bg-red-950/40 border border-red-200 dark:border-red-800 night:border-red-800 rounded-lg p-3">
+            <div className="flex items-start gap-2 text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-[12px] p-3.5">
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>{error}</span>
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 text-sm font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] dark:hover:bg-blue-500 night:bg-[#1D63ED] night:hover:bg-blue-500 text-white rounded-lg hover:bg-[#1D4ED8] transition-colors cursor-pointer"
-          >
+          <button type="submit" disabled={loading} className={primaryBtnClass}>
             <span>{loading ? 'Connexion...' : 'Se connecter'}</span>
           </button>
         </form>
 
         {!isAdminLogin && (
-          <p className="mt-5 text-center text-xs text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]">
+          <p className="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
             Pas encore de compte ?{' '}
             <button
               type="button"
               onClick={() => onNavigate('/register')}
-              className="font-semibold text-[#1D4ED8] dark:text-blue-400 night:text-blue-400 hover:underline cursor-pointer"
+              className="font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline cursor-pointer"
             >
               Créer un compte
             </button>

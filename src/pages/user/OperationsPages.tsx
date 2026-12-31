@@ -1255,7 +1255,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           <button
             type="button"
             onClick={() => onNavigate('/app/transactions')}
-            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-slate-900 night:bg-[#0B1224] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-[#111829] night:bg-[#0A1122] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F7F8FC] dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
           >
             <ListOrdered className="w-4 h-4" />
             <span>Historique</span>
@@ -1311,11 +1311,11 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
       {mode === 'withdraw' && isGlobalWithdrawBlocked && (
         <div
           role="alert"
-          className="bg-red-600 text-white rounded-2xl p-5 shadow-sm flex items-center gap-3.5"
+          className="bg-red-600 text-white rounded-[20px] p-5 shadow-sm flex items-center gap-3.5"
         >
           <ShieldAlert className="w-6 h-6 shrink-0" />
           <div>
-            <p className="font-display text-sm sm:text-base font-extrabold tracking-wide uppercase">
+            <p className="font-display text-sm sm:text-base font-semibold tracking-tight">
               {globalWithdrawBlockedMessage}
             </p>
             <p className="text-xs text-red-100 mt-0.5">
@@ -1419,46 +1419,44 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
 
       {mode === 'deposit' && (
         <div
-          className={`rounded-2xl p-4 sm:p-5 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative overflow-hidden ${
+          className={`rounded-[20px] p-5 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
             isBridgePayLiveReady
-              ? 'bg-gradient-to-r from-[#0B1F3A] via-[#102B54] to-[#1D63ED] text-white border-[#1D63ED]/40 shadow-sm'
-              : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 text-amber-950 dark:text-amber-200'
+              ? 'bg-gradient-to-r from-[#0B1F3A] via-[#0F2A52] to-[#173D77] text-white border-white/10 shadow-[0_8px_24px_rgba(11,31,58,0.12)] dark:shadow-none'
+              : 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200 dark:border-amber-900/60 text-amber-950 dark:text-amber-200'
           }`}
         >
-          {isBridgePayLiveReady && (
-            <div className="pointer-events-none absolute -top-10 -right-10 w-36 h-36 rounded-full bg-cyan-400/20 blur-2xl bridge-glow-drift" />
-          )}
-          <div className="relative space-y-1">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <ShieldCheck className={`w-4 h-4 shrink-0 ${isBridgePayLiveReady ? 'text-emerald-300' : 'text-amber-700 dark:text-amber-400'}`} />
-              <p className="font-display font-extrabold text-sm tracking-tight">
+              <p className="font-display font-semibold text-sm tracking-tight">
                 BRIDGE PAY
               </p>
               <span
-                className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                className={`text-xs font-medium ${
                   isBridgePayLiveReady
-                    ? 'bg-emerald-400/20 text-emerald-100 border border-emerald-300/30'
-                    : 'bg-amber-200/70 dark:bg-amber-900/60 text-amber-950 dark:text-amber-200'
+                    ? 'text-emerald-300'
+                    : 'text-amber-800 dark:text-amber-300'
                 }`}
               >
+                ·{' '}
                 {isBridgePayLiveReady
-                  ? 'Mode LIVE • Mobile Money & Cartes'
+                  ? 'Mode LIVE · Mobile Money & Cartes'
                   : providerStatus?.bridgePay?.env === 'LIVE'
                     ? 'Configuration LIVE incomplète'
-                    : 'Mode Sandbox • Vérification serveur'}
+                    : 'Mode Sandbox · Vérification serveur'}
               </span>
             </div>
-            <p className={`text-[11px] ${isBridgePayLiveReady ? 'text-blue-100' : 'opacity-90'}`}>
+            <p className={`text-xs leading-relaxed max-w-2xl ${isBridgePayLiveReady ? 'text-blue-100/85' : 'opacity-90'}`}>
               {isBridgePayLiveReady
                 ? 'Chaque dépôt génère une référence unique et est crédité automatiquement uniquement après confirmation serveur authentifiée. Frais pris en charge par BRIDGE.'
                 : 'Le crédit automatique reste strictement vérifié côté serveur avant toute mise à jour de votre solde.'}
             </p>
           </div>
-          <div className={`relative shrink-0 text-right ${isBridgePayLiveReady ? 'text-white' : ''}`}>
-            <p className={`text-[10px] uppercase tracking-wider ${isBridgePayLiveReady ? 'text-blue-200' : 'opacity-75'}`}>
+          <div className={`shrink-0 sm:text-right ${isBridgePayLiveReady ? 'text-white' : ''}`}>
+            <p className={`text-xs font-medium ${isBridgePayLiveReady ? 'text-blue-100/80' : 'opacity-75'}`}>
               Solde disponible
             </p>
-            <p className="font-mono text-lg sm:text-xl font-extrabold tabular-nums">
+            <p className="mt-0.5 font-display text-lg sm:text-xl font-semibold tabular-nums">
               <AnimatedMoney amount={wallet?.availableBalance || 0} currency={primaryCurrency} />
             </p>
           </div>
@@ -1806,7 +1804,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3 text-sm font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 transition-colors cursor-pointer disabled:opacity-60"
+                  className="w-full py-3 text-sm font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {loading ? 'Initialisation sécurisée BRIDGE PAY...' : 'Lancer la recharge'}
                 </button>
@@ -1819,17 +1817,17 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
               title="Paramètres du transfert"
               subtitle="Envoyez à un autre utilisateur BRIDGE (bidirectionnel / QR Code) ou à l’international"
               rightAction={
-                <div className="inline-flex bg-slate-100 dark:bg-slate-800 night:bg-[#070D1B] p-1 rounded-xl">
+                <div className="inline-flex bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/70 dark:border-slate-800 night:border-[#192847] p-1 rounded-[12px]">
                   <button
                     type="button"
                     onClick={() => {
                       setSendTab('p2p');
                       setError(null);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[9px] transition-colors cursor-pointer ${
                       sendTab === 'p2p'
-                        ? 'bg-white dark:bg-slate-900 night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]'
+                        ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]'
                     }`}
                   >
                     <Users className="w-3.5 h-3.5" />
@@ -1841,10 +1839,10 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                       setSendTab('corridor');
                       setError(null);
                     }}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-lg transition-colors cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[9px] transition-colors cursor-pointer ${
                       sendTab === 'corridor'
-                        ? 'bg-white dark:bg-slate-900 night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
-                        : 'text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]'
+                        ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
+                        : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]'
                     }`}
                   >
                     <Globe2 className="w-3.5 h-3.5" />
@@ -2030,7 +2028,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 <button
                   type="submit"
                   disabled={loading || isSendBlocked}
-                  className="w-full py-3 text-sm font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full py-3 text-sm font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {loading ? 'Exécution...' : 'Valider par OTP et envoyer'}
                 </button>
@@ -2260,7 +2258,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 <button
                   type="submit"
                   disabled={loading || isWithdrawFormLocked}
-                  className="w-full py-3 text-sm font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full py-3 text-sm font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isGlobalWithdrawBlocked
                     ? globalWithdrawBlockedMessage
@@ -2487,7 +2485,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50/90 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                   <tr>
                     <th className="px-4 py-3">Référence</th>
                     <th className="px-4 py-3">Canal</th>
@@ -2497,29 +2495,29 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                     <th className="px-4 py-3 text-right">Reçu</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#1E2E4F]">
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#192847]">
                   {filteredDepositHistory.slice(0, 20).map((tx) => (
                     <tr
                       key={tx.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 night:hover:bg-[#101A33] transition-colors"
+                      className="hover:bg-[#F7F8FC] dark:hover:bg-slate-800/50 night:hover:bg-[#0E1830] transition-colors"
                     >
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
                         {tx.reference}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
                         {tx.method}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-bold tabular-nums text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
                         {formatMoney(tx.amount, tx.currency)}
                       </td>
                       <td className="px-4 py-3">
                         <span
-                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
+                          className={`text-xs font-semibold ${
                             tx.status === 'COMPLETED'
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'
+                              ? 'text-emerald-700 dark:text-emerald-400'
                               : tx.status === 'PENDING'
-                                ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'
-                                : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300'
+                                ? 'text-amber-700 dark:text-amber-400'
+                                : 'text-red-700 dark:text-red-400'
                           }`}
                         >
                           {tx.status === 'COMPLETED'

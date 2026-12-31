@@ -595,7 +595,7 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
           <button
             type="button"
             onClick={exportCsv}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold bg-[#0B1F3A] dark:bg-[#1D63ED] night:bg-[#1D63ED] text-white rounded-xl hover:bg-[#1D63ED] dark:hover:bg-blue-500 night:hover:bg-blue-500 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4" />
             <span>Exporter CSV</span>
@@ -612,9 +612,9 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
         >
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-5 space-y-3">
-              <div className="rounded-2xl bg-gradient-to-br from-[#0B1F3A] via-[#0F2A50] to-[#1D63ED] dark:from-slate-950 dark:via-[#0F1E3A] dark:to-[#1D63ED]/80 night:from-[#060C1B] night:via-[#0A1733] night:to-[#1D63ED]/70 text-white p-5 space-y-3">
+              <div className="rounded-[20px] bg-gradient-to-br from-[#0B1F3A] via-[#0F2A52] to-[#173D77] text-white p-6 space-y-3 border border-white/10 shadow-[0_8px_24px_rgba(11,31,58,0.14)] dark:shadow-none">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-blue-100">
+                  <span className="text-xs font-medium text-blue-100/90">
                     Solde retirable Administrateur
                   </span>
                   <button
@@ -624,12 +624,12 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
                       setWithdrawAmount(String(treasuryAvail));
                       setWithdrawError(null);
                     }}
-                    className="px-2.5 py-1 text-[11px] font-bold bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white rounded-lg cursor-pointer transition-colors"
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-white/15 hover:bg-white/25 disabled:opacity-40 text-white rounded-[8px] cursor-pointer transition-colors"
                   >
                     Tout retirer
                   </button>
                 </div>
-                <p className="text-2xl sm:text-3xl font-mono font-extrabold tabular-nums">
+                <p className="font-display text-2xl sm:text-3xl font-semibold tabular-nums">
                   {formatMoney(treasuryAvail, treasuryCurrency)}
                 </p>
                 <div className="grid grid-cols-3 gap-2 pt-3 border-t border-white/15 text-[11px]">
@@ -758,7 +758,7 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
                 <button
                   type="submit"
                   disabled={withdrawing || treasuryAvail <= 0}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold bg-[#1D63ED] hover:bg-[#0B1F3A] dark:hover:bg-blue-500 night:hover:bg-blue-500 disabled:opacity-50 text-white rounded-xl transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#1D63ED] hover:bg-[#1752C9] disabled:opacity-50 text-white rounded-[12px] transition-colors cursor-pointer"
                 >
                   <ArrowUpRight className="w-4 h-4" />
                   <span>{withdrawing ? 'Décaissement en cours...' : 'Retirer les fonds générés'}</span>
@@ -776,14 +776,14 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
         filters={
           <>
             {mode === 'finances' && (
-              <div className="inline-flex bg-slate-100 dark:bg-slate-800 night:bg-[#070D1B] p-1 rounded-xl">
+              <div className="inline-flex bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/70 dark:border-slate-800 night:border-[#192847] p-1 rounded-[12px]">
                 <button
                   type="button"
                   onClick={() => setFinanceTab('transactions')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-[9px] cursor-pointer ${
                     financeTab === 'transactions'
-                      ? 'bg-white dark:bg-slate-900 night:bg-[#101A33] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]'
+                      ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]'
                   }`}
                 >
                   Opérations
@@ -791,10 +791,10 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
                 <button
                   type="button"
                   onClick={() => setFinanceTab('treasury')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-[9px] cursor-pointer ${
                     financeTab === 'treasury'
-                      ? 'bg-white dark:bg-slate-900 night:bg-[#101A33] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]'
+                      ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]'
                   }`}
                 >
                   Trésorerie Admin ({treasuryTransactions.length})
@@ -802,10 +802,10 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
                 <button
                   type="button"
                   onClick={() => setFinanceTab('ledger')}
-                  className={`px-3 py-1.5 text-xs font-semibold rounded-lg cursor-pointer ${
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-[9px] cursor-pointer ${
                     financeTab === 'ledger'
-                      ? 'bg-white dark:bg-slate-900 night:bg-[#101A33] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] shadow-xs'
-                      : 'text-slate-600 dark:text-slate-400 night:text-[#8DA2CB]'
+                      ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
+                      : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]'
                   }`}
                 >
                   Grand Livre ({ledgerEntries.length})
@@ -815,7 +815,7 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+              className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
             >
               <option value="ALL">Tous types</option>
               <option value="DEPOSIT">Dépôts</option>
@@ -827,7 +827,7 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-white dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]"
+              className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
             >
               <option value="ALL">Tous statuts</option>
               <option value="COMPLETED">Réussies</option>
@@ -854,7 +854,7 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+                <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                   <tr>
                     <th className="px-4 py-3">Référence</th>
                     <th className="px-4 py-3">Opération</th>
@@ -909,7 +909,7 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+                <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                   <tr>
                     <th className="px-4 py-3">Référence</th>
                     <th className="px-4 py-3">Sens / Compte</th>
@@ -966,7 +966,7 @@ export const AdminTransactionsAndFinancesPage: React.FC<AdminTransactionsProps> 
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+                <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                   <tr>
                     <th className="px-4 py-3">Référence</th>
                     <th className="px-4 py-3">Type</th>

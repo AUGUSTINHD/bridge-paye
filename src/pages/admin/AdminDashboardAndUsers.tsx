@@ -64,7 +64,6 @@ import {
   AdminPanelCard,
   type AdminKpiItem,
 } from '../../components/admin/AdminUi.tsx';
-import heroBannerImg from '../../assets/images/dashboard_hero_banner_1797204256281.jpg';
 import type {
   DebtRecord,
   KycSubmission,
@@ -421,17 +420,17 @@ export const AdminDashboardPage: React.FC<AdminDashboardProps> = ({
         subtitle="Vue d’ensemble en temps réel de votre plateforme BRIDGE"
         actions={
           <>
-            <div className="inline-flex items-center gap-1.5 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl px-2.5 py-1.5 shadow-xs">
-              <Calendar className="w-3.5 h-3.5 text-slate-400 dark:text-slate-500 night:text-[#6E85B3]" />
+            <div className="inline-flex items-center gap-1 bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/80 dark:border-slate-800 night:border-[#192847] rounded-[12px] p-1">
+              <Calendar className="w-3.5 h-3.5 ml-1.5 text-slate-400 dark:text-slate-500 night:text-[#6E85B3]" />
               {(['7D', '30D', '90D', 'ALL'] as PeriodKey[]).map((key) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setPeriod(key)}
-                  className={`px-2.5 py-1 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                  className={`px-2.5 py-1.5 text-xs font-medium rounded-[9px] transition-colors cursor-pointer ${
                     period === key
-                      ? 'bg-[#1D63ED] text-white'
-                      : 'text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] hover:bg-slate-100 dark:hover:bg-slate-800 night:hover:bg-[#101A33]'
+                      ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs font-semibold'
+                      : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] hover:text-[#0B1F3A] dark:hover:text-slate-200'
                   }`}
                 >
                   {PERIOD_LABELS[key]}
@@ -442,7 +441,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardProps> = ({
               type="button"
               onClick={handleSeedDemoCatalog}
               disabled={seeding}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold bg-[#0B1F3A] dark:bg-[#1D63ED] night:bg-[#1D63ED] text-white rounded-xl hover:bg-[#1D63ED] dark:hover:bg-blue-500 night:hover:bg-blue-500 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
             >
               <Database className="w-4 h-4" />
               <span>{seeding ? 'Initialisation...' : 'Initialiser Pays & Corridors'}</span>
@@ -719,7 +718,7 @@ export const AdminDashboardPage: React.FC<AdminDashboardProps> = ({
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
-                  <thead className="bg-slate-50/90 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] font-semibold">
+                  <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] font-medium">
                     <tr>
                       <th className="px-4 py-3">Référence</th>
                       <th className="px-4 py-3">Type</th>
@@ -819,27 +818,20 @@ export const AdminDashboardPage: React.FC<AdminDashboardProps> = ({
         </div>
 
         <div className="xl:col-span-3">
-          <div className="relative h-full min-h-[240px] rounded-2xl overflow-hidden bg-[#07193C] text-white shadow-sm flex flex-col justify-between p-6">
-            <img
-              src={heroBannerImg}
-              alt="Infrastructure financière BRIDGE Afrique"
-              referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover opacity-45"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#07193C] via-[#09204A]/80 to-[#1D63ED]/40" />
-            <div className="relative z-10 w-11 h-11 rounded-xl bg-white/15 border border-white/20 flex items-center justify-center mx-auto mt-1">
-              <Shield className="w-5 h-5 text-white" />
+          <div className="h-full min-h-[240px] rounded-[20px] bg-gradient-to-br from-[#0B1F3A] via-[#0F2A52] to-[#173D77] text-white border border-white/10 shadow-[0_10px_28px_rgba(11,31,58,0.14)] dark:shadow-none flex flex-col justify-between p-6">
+            <div className="w-11 h-11 rounded-[14px] bg-white/12 border border-white/15 flex items-center justify-center">
+              <Shield className="w-5 h-5 text-blue-100" />
             </div>
-            <div className="relative z-10 text-center space-y-2 my-auto py-3">
-              <h3 className="font-display text-lg font-extrabold tracking-tight">BRIDGE</h3>
-              <p className="text-xs text-blue-100 leading-relaxed">
-                Plateforme sécurisée et fiable pour toute l’Afrique.
+            <div className="space-y-2 my-auto py-4">
+              <h3 className="font-display text-lg font-semibold tracking-tight">BRIDGE</h3>
+              <p className="text-xs text-blue-100/85 leading-relaxed">
+                Supervision financière, grand livre comptable et trésorerie en temps réel.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigate('/admin/finances')}
-              className="relative z-10 w-full py-2.5 px-4 text-xs font-bold bg-[#1D63ED] hover:bg-blue-500 text-white rounded-xl inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              className="w-full py-2.5 px-4 text-xs font-semibold bg-white text-[#0B1F3A] hover:bg-blue-50 rounded-[12px] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <span>Voir les rapports</span>
               <ArrowRight className="w-3.5 h-3.5" />

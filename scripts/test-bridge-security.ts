@@ -299,19 +299,27 @@ async function main() {
       assert.equal(mockEnv.BRIDGE_PAY_API_KEY, 'sk_live_unit_placeholder');
       assert.equal(mockEnv.BRIDGE_PAY_WEBHOOK_SECRET, 'whsec_unit_placeholder');
 
-      // Unclosed quote spanning to a later closing quote swallows variables in between and must set unparsedLinesDetected = true
+      // Unclosed quote spanning to a later closing quote must set unparsedLinesDetected = true
+      // AND recover valid single-line BRIDGE_PAY_* declarations without losing them
       fs.writeFileSync(
         tmpUnclosed,
         [
           'FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----',
-          'BRIDGE_PAY_API_KEY=sk_live_swallowed',
-          'BRIDGE_PAY_WEBHOOK_SECRET=whsec_swallowed"',
+          'BRIDGE_PAY_API_KEY=sk_live_recovered_key',
+          'BRIDGE_PAY_WEBHOOK_SECRET=whsec_recovered_secret',
+          'END_LINE=closing_quote"',
         ].join('\n'),
         'utf8',
       );
-      const mockEnv2: NodeJS.ProcessEnv = {};
+      const mockEnv2: NodeJS.ProcessEnv = {
+        BRIDGE_PAY_API_KEY: '""', // Empty quoted string in PM2 cache must NOT block .env recovery
+        BRIDGE_PAY_WEBHOOK_SECRET: '\u200B', // Invisible char only must NOT block .env recovery
+      };
       const diagUnclosed = loadProjectEnv({ envFilePath: tmpUnclosed, targetEnv: mockEnv2, force: true });
       assert.equal(diagUnclosed.unparsedLinesDetected, true);
+      assert.ok(diagUnclosed.recoveredUnparsedKeysCount >= 2);
+      assert.equal(mockEnv2.BRIDGE_PAY_API_KEY, 'sk_live_recovered_key');
+      assert.equal(mockEnv2.BRIDGE_PAY_WEBHOOK_SECRET, 'whsec_recovered_secret');
     } finally {
       if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
       if (fs.existsSync(tmpUnclosed)) fs.unlinkSync(tmpUnclosed);
@@ -379,13 +387,17 @@ async function main() {
     }
   });
 
-  // 11. VPS secrets CLI writer preserves other vars, removes empty duplicates, sets chmod 0600, and loads cleanly via loadProjectEnv
-  await test('upsertEnvSecretsFile writes secrets atomically (0600), removes duplicates, and loads via loadProjectEnv', async () => {
+  // 11. VPS secrets CLI writer preserves other vars, removes empty duplicates, handles ANSI/special chars, sets chmod 0600, and verifies via dotenv
+  await test('upsertEnvSecretsFile writes secrets atomically (0600), removes duplicates, preserves special chars, and verifies via dotenv', async () => {
     const { upsertEnvSecretsFile } = (await import('./configure-vps-secrets.mjs')) as {
       upsertEnvSecretsFile: (
         envPath: string,
         updates: Record<string, string>,
-      ) => { envFilePath: string; updatedKeys: string[] };
+      ) => {
+        envFilePath: string;
+        updatedKeys: string[];
+        verification: { envFileExists: boolean; readable: boolean; status: Record<string, string> };
+      };
     };
     const tmpEnv = path.join(os.tmpdir(), `bridge-vps-secrets-${Date.now()}.env`);
     try {
@@ -395,35 +407,58 @@ async function main() {
           'NODE_ENV=production',
           'APP_URL=https://bridge-paye.com',
           'BRIDGE_PAY_ENV=LIVE',
-          'BRIDGE_PAY_API_KEY=',
-          'BRIDGE_PAY_WEBHOOK_SECRET=',
+          '\u200BBRIDGE_PAY_API_KEY=',
           'FIREBASE_PROJECT_ID=dynamic-sweep-mwpgt',
           'BRIDGE_PAY_API_KEY=',
+          '# Unclosed quote lower down must not break newly inserted BRIDGE_PAY_WEBHOOK_SECRET above it',
+          'BROKEN_NOTE="unterminated',
         ].join('\n'),
         'utf8',
       );
       const res = upsertEnvSecretsFile(tmpEnv, {
-        BRIDGE_PAY_API_KEY: 'Bearer sk_live_cli_unit_placeholder',
-        BRIDGE_PAY_WEBHOOK_SECRET: '“whsec_cli_unit_placeholder”',
+        BRIDGE_PAY_API_KEY: '\x1b[200~BRIDGE_PAY_API_KEY=Bearer sk_live_cli_unit_placeholder\x1b[201~',
+        BRIDGE_PAY_WEBHOOK_SECRET: 'BRIDGE_PAY_WEBHOOK_SECRET=whsec_cli#unit$val\\nLiteral',
       });
       assert.deepEqual(res.updatedKeys.sort(), ['BRIDGE_PAY_API_KEY', 'BRIDGE_PAY_WEBHOOK_SECRET']);
+      assert.equal(res.verification.status.BRIDGE_PAY_API_KEY, 'PRESENT');
+      assert.equal(res.verification.status.BRIDGE_PAY_WEBHOOK_SECRET, 'PRESENT');
 
       const mode = fs.statSync(tmpEnv).mode & 0o777;
       assert.equal(mode, 0o600);
 
-      const isolatedEnv: NodeJS.ProcessEnv = { BRIDGE_PAY_API_KEY: '' };
-      const diag = loadProjectEnv({ envFilePath: tmpEnv, targetEnv: isolatedEnv, force: true });
+      const isolatedEnv: NodeJS.ProcessEnv = {
+        BRIDGE_PAY_API_KEY: '""',
+        BRIDGE_ENV_FILE: tmpEnv,
+      };
+      const diag = loadProjectEnv({ targetEnv: isolatedEnv, force: true });
       assert.equal(diag.envFileFound, true);
+      assert.equal(diag.envFileReadable, true);
+      assert.equal(diag.envFilePermissionError, false);
       assert.equal(diag.parseError, false);
-      assert.equal(diag.unparsedLinesDetected, false);
       assert.equal(isolatedEnv.APP_URL, 'https://bridge-paye.com');
       assert.equal(isolatedEnv.FIREBASE_PROJECT_ID, 'dynamic-sweep-mwpgt');
       assert.equal(isolatedEnv.BRIDGE_PAY_ENV, 'LIVE');
       assert.equal(isolatedEnv.BRIDGE_PAY_API_KEY, 'sk_live_cli_unit_placeholder');
-      assert.equal(isolatedEnv.BRIDGE_PAY_WEBHOOK_SECRET, 'whsec_cli_unit_placeholder');
+      assert.equal(isolatedEnv.BRIDGE_PAY_WEBHOOK_SECRET, 'whsec_cli#unit$val\\nLiteral');
     } finally {
       if (fs.existsSync(tmpEnv)) fs.unlinkSync(tmpEnv);
     }
+  });
+
+  // 12. PM2 ecosystem.config.cjs points explicitly to project .env without embedding any secret values
+  await test('ecosystem.config.cjs defines BRIDGE_ENV_FILE and stores zero secrets', async () => {
+    const ecosystemMod = (await import('../ecosystem.config.cjs')) as {
+      default?: { apps?: Array<{ name?: string; cwd?: string; env?: Record<string, unknown> }> };
+      apps?: Array<{ name?: string; cwd?: string; env?: Record<string, unknown> }>;
+    };
+    const apps = ecosystemMod.default?.apps || ecosystemMod.apps || [];
+    assert.ok(apps.length >= 1, 'Expected at least one PM2 app in ecosystem.config.cjs');
+    const app = apps[0];
+    assert.equal(app.name, 'bridge');
+    assert.equal(app.env?.NODE_ENV, 'production');
+    assert.equal(path.basename(String(app.env?.BRIDGE_ENV_FILE || '')), '.env');
+    assert.equal('BRIDGE_PAY_API_KEY' in (app.env || {}), false);
+    assert.equal('BRIDGE_PAY_WEBHOOK_SECRET' in (app.env || {}), false);
   });
 
   console.log(`\nALL ${passed} TESTS PASSED`);

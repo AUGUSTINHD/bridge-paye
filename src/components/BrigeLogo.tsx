@@ -24,24 +24,24 @@ export const BrigeLogo: React.FC<BrigeLogoProps> = ({ variant = 'dark', size = '
         <rect
           width="36"
           height="36"
-          rx="8"
-          className={variant === 'light' ? 'fill-[#1D4ED8]' : 'fill-[#0B1F3A] dark:fill-[#1D4ED8] night:fill-[#1D4ED8]'}
+          rx="10"
+          className={variant === 'light' ? 'fill-[#1D63ED]' : 'fill-[#0B1F3A] dark:fill-[#1D63ED] night:fill-[#1D63ED]'}
         />
         <path
           d="M9 22.5C9 16.701 13.0294 12 18 12C22.9706 12 27 16.701 27 22.5"
           stroke="#FFFFFF"
-          strokeWidth="2.5"
+          strokeWidth="2.4"
           strokeLinecap="round"
         />
         <path
           d="M12.5 22.5C12.5 18.9101 14.9624 16 18 16C21.0376 16 23.5 18.9101 23.5 22.5"
           stroke="#60A5FA"
-          strokeWidth="2.2"
+          strokeWidth="2.1"
           strokeLinecap="round"
         />
-        <line x1="8" y1="24.5" x2="28" y2="24.5" stroke="#FFFFFF" strokeWidth="2.2" strokeLinecap="round" />
+        <line x1="8" y1="24.5" x2="28" y2="24.5" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" />
       </svg>
-      <span className={`font-display font-extrabold tracking-tight ${fontSize} ${textColor}`}>
+      <span className={`font-display font-bold tracking-tight ${fontSize} ${textColor}`}>
         BRIDGE
       </span>
     </span>
