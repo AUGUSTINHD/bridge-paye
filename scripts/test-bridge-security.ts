@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   getEnvFileVarPresence,
   getProcessEnvVarPresence,
+  isEffectivelyEmptyEnvValue,
   loadProjectEnv,
   syncProjectEnvIfChanged,
 } from '../server/config/loadEnv.ts';
@@ -715,6 +716,59 @@ async function main() {
     for (const k of expectedKeys) {
       const val = fbStatus.envPresence[k];
       assert.ok(val === 'PRESENT' || val === 'MISSING', `Unexpected envPresence value for ${k}: ${String(val)}`);
+    }
+  });
+
+  // 18. Explicit BRIDGE_ENV_FILE must never leak/merge another .env from process.cwd(),
+  //     and isEffectivelyEmptyEnvValue must treat bare auth prefixes ('Bearer ', 'Authorization: Bearer ') as empty
+  await test('explicit BRIDGE_ENV_FILE isolates from other .env files and bare Bearer/Authorization prefixes are empty', () => {
+    assert.equal(isEffectivelyEmptyEnvValue('Bearer '), true);
+    assert.equal(isEffectivelyEmptyEnvValue('Authorization: Bearer '), true);
+    assert.equal(isEffectivelyEmptyEnvValue('X-API-Key: '), true);
+    assert.equal(isEffectivelyEmptyEnvValue('"Bearer "'), true);
+    assert.equal(isEffectivelyEmptyEnvValue('Bearer sk_live_real_token_value'), false);
+    assert.equal(isEffectivelyEmptyEnvValue('sk_live_real_token_value'), false);
+
+    const tmpCwdDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-cwd-env-'));
+    const tmpIsolatedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-iso-env-'));
+    const cwdEnv = path.join(tmpCwdDir, '.env');
+    const isoEnv = path.join(tmpIsolatedDir, '.env');
+    const prevCwd = process.cwd();
+    const keysToRestore = ['BRIDGE_ENV_FILE', 'BRIDGE_PAY_ENV', 'BRIDGE_PAY_API_KEY', 'BRIDGE_PAY_WEBHOOK_SECRET'] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keysToRestore) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+
+    try {
+      // Simulate a VPS project directory containing a populated .env
+      fs.writeFileSync(
+        cwdEnv,
+        ['BRIDGE_PAY_ENV=LIVE', 'BRIDGE_PAY_API_KEY=sk_live_vps_should_not_leak', 'BRIDGE_PAY_WEBHOOK_SECRET=whsec_vps'].join('\n'),
+        'utf8',
+      );
+      // Isolated BRIDGE_ENV_FILE intentionally omits BRIDGE_PAY_API_KEY
+      fs.writeFileSync(isoEnv, 'BRIDGE_PAY_ENV=LIVE\n', 'utf8');
+
+      process.chdir(tmpCwdDir);
+      process.env.BRIDGE_ENV_FILE = isoEnv;
+      process.env.BRIDGE_PAY_API_KEY = 'Bearer ';
+      process.env.BRIDGE_PAY_WEBHOOK_SECRET = '""';
+
+      const diag = loadProjectEnv({ force: true });
+      assert.equal(diag.loadedFilesCount, 1);
+      assert.equal(getProcessEnvVarPresence('BRIDGE_PAY_API_KEY'), 'MISSING');
+      assert.equal(getProcessEnvVarPresence('BRIDGE_PAY_WEBHOOK_SECRET'), 'MISSING');
+    } finally {
+      process.chdir(prevCwd);
+      for (const k of keysToRestore) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+      loadProjectEnv({ force: true });
+      fs.rmSync(tmpCwdDir, { recursive: true, force: true });
+      fs.rmSync(tmpIsolatedDir, { recursive: true, force: true });
     }
   });
 

@@ -58,8 +58,10 @@ export function isEffectivelyEmptyEnvValue(value: string | undefined): boolean {
   if (typeof value !== 'string') return true;
   const cleaned = stripInvisibleEnvNoise(value)
     .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
-    .replace(/^(X-Public-Key|X-Secret-Key|X-API-Key|Api-Key|Authorization|Bearer)\s*[:=]\s*$/i, '')
-    .replace(/^Bearer\s*$/i, '')
+    .trim()
+    .replace(/^(X-Public-Key|X-Secret-Key|X-API-Key|Api-Key|Authorization|Bearer)\s*[:=]\s*/i, '')
+    .replace(/^Bearer(?:\s+|$)/i, '')
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
     .trim();
   return cleaned.length === 0;
 }
@@ -212,10 +214,13 @@ function resolveCandidateEnvFiles(explicitPath?: string, targetEnv: NodeJS.Proce
     }
   };
 
-  // Explicit env file pointer (e.g., passed by PM2 ecosystem.config.cjs)
+  // Explicit env file pointer (e.g., passed by PM2 ecosystem.config.cjs or isolated test runner).
+  // When BRIDGE_ENV_FILE is explicitly configured, treat it as the sole authoritative .env source
+  // and do NOT fall back to or merge other .env files from PROJECT_ROOT / process.cwd().
   const configuredEnvFile = stripInvisibleEnvNoise(targetEnv.BRIDGE_ENV_FILE || '');
   if (configuredEnvFile) {
     addCandidateIfFile(configuredEnvFile);
+    return candidates;
   }
 
   const isProd = stripInvisibleEnvNoise(targetEnv.NODE_ENV || '').toLowerCase() === 'production';
