@@ -379,6 +379,53 @@ async function main() {
     }
   });
 
+  // 11. VPS secrets CLI writer preserves other vars, removes empty duplicates, sets chmod 0600, and loads cleanly via loadProjectEnv
+  await test('upsertEnvSecretsFile writes secrets atomically (0600), removes duplicates, and loads via loadProjectEnv', async () => {
+    const { upsertEnvSecretsFile } = (await import('./configure-vps-secrets.mjs')) as {
+      upsertEnvSecretsFile: (
+        envPath: string,
+        updates: Record<string, string>,
+      ) => { envFilePath: string; updatedKeys: string[] };
+    };
+    const tmpEnv = path.join(os.tmpdir(), `bridge-vps-secrets-${Date.now()}.env`);
+    try {
+      fs.writeFileSync(
+        tmpEnv,
+        [
+          'NODE_ENV=production',
+          'APP_URL=https://bridge-paye.com',
+          'BRIDGE_PAY_ENV=LIVE',
+          'BRIDGE_PAY_API_KEY=',
+          'BRIDGE_PAY_WEBHOOK_SECRET=',
+          'FIREBASE_PROJECT_ID=dynamic-sweep-mwpgt',
+          'BRIDGE_PAY_API_KEY=',
+        ].join('\n'),
+        'utf8',
+      );
+      const res = upsertEnvSecretsFile(tmpEnv, {
+        BRIDGE_PAY_API_KEY: 'Bearer sk_live_cli_unit_placeholder',
+        BRIDGE_PAY_WEBHOOK_SECRET: '“whsec_cli_unit_placeholder”',
+      });
+      assert.deepEqual(res.updatedKeys.sort(), ['BRIDGE_PAY_API_KEY', 'BRIDGE_PAY_WEBHOOK_SECRET']);
+
+      const mode = fs.statSync(tmpEnv).mode & 0o777;
+      assert.equal(mode, 0o600);
+
+      const isolatedEnv: NodeJS.ProcessEnv = { BRIDGE_PAY_API_KEY: '' };
+      const diag = loadProjectEnv({ envFilePath: tmpEnv, targetEnv: isolatedEnv, force: true });
+      assert.equal(diag.envFileFound, true);
+      assert.equal(diag.parseError, false);
+      assert.equal(diag.unparsedLinesDetected, false);
+      assert.equal(isolatedEnv.APP_URL, 'https://bridge-paye.com');
+      assert.equal(isolatedEnv.FIREBASE_PROJECT_ID, 'dynamic-sweep-mwpgt');
+      assert.equal(isolatedEnv.BRIDGE_PAY_ENV, 'LIVE');
+      assert.equal(isolatedEnv.BRIDGE_PAY_API_KEY, 'sk_live_cli_unit_placeholder');
+      assert.equal(isolatedEnv.BRIDGE_PAY_WEBHOOK_SECRET, 'whsec_cli_unit_placeholder');
+    } finally {
+      if (fs.existsSync(tmpEnv)) fs.unlinkSync(tmpEnv);
+    }
+  });
+
   console.log(`\nALL ${passed} TESTS PASSED`);
 }
 
