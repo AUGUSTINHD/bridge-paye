@@ -5,6 +5,7 @@
  * Usage :
  *   node scripts/configure-vps-secrets.mjs                 # saisie masquée interactive dans .env
  *   node scripts/configure-vps-secrets.mjs --check         # diagnostic lecture seule (.env vs serveur local)
+ *   node scripts/configure-vps-secrets.mjs --test-auth     # test lecture seule de l’authentification passerelle (aucune transaction)
  *
  * Garanties de sécurité :
  * - Saisie masquée (aucun affichage des secrets à l’écran ni dans ~/.bash_history).
@@ -371,11 +372,143 @@ async function printDiagnosticComparison(targetEnvPath) {
   }
 }
 
+function extractGatewayDetailFromText(rawText) {
+  if (!rawText) return '';
+  try {
+    const parsed = JSON.parse(rawText);
+    const errObj = parsed && typeof parsed.error === 'object' && parsed.error !== null ? parsed.error : null;
+    const candidates = [
+      typeof errObj?.detail === 'string' ? errObj.detail : '',
+      Array.isArray(errObj?.detail) && typeof errObj.detail[0] === 'string' ? errObj.detail[0] : '',
+      typeof errObj?.message === 'string' ? errObj.message : '',
+      typeof errObj?.code === 'string' ? errObj.code : '',
+      typeof parsed?.detail === 'string' ? parsed.detail : '',
+      typeof parsed?.message === 'string' ? parsed.message : '',
+      typeof parsed?.error === 'string' ? parsed.error : '',
+    ];
+    for (const c of candidates) {
+      if (c && c.trim()) return c.trim().slice(0, 220);
+    }
+  } catch {
+    const clean = rawText.replace(/\s+/g, ' ').trim();
+    if (clean && !clean.startsWith('<')) return clean.slice(0, 220);
+  }
+  return '';
+}
+
+async function runReadOnlyAuthProbe(targetEnvPath) {
+  console.log('=== Test d’authentification BRIDGE PAY en lecture seule (aucune transaction) ===');
+  console.log(`Fichier analysé : ${targetEnvPath}`);
+
+  if (!fs.existsSync(targetEnvPath)) {
+    console.error('[ERREUR] Fichier .env introuvable.');
+    process.exit(1);
+  }
+
+  let parsed = {};
+  try {
+    const raw = normalizeRawEnvForDotenv(fs.readFileSync(targetEnvPath, 'utf8'));
+    parsed = dotenv.parse(raw);
+  } catch (err) {
+    console.error('[ERREUR] Impossible de lire .env :', err instanceof Error ? err.message : 'erreur');
+    process.exit(1);
+  }
+
+  const rawEnv = cleanInput(parsed.BRIDGE_PAY_ENV || parsed.SASPAY_ENV || 'LIVE').toUpperCase();
+  const env = rawEnv === 'TEST' || rawEnv === 'SANDBOX' ? 'TEST' : 'LIVE';
+  const defaultUrl = env === 'LIVE' ? 'https://api.saspay.me/api/v1' : 'https://sandbox-api.saspay.me/api/v1';
+  const apiUrl = (cleanInput(parsed.BRIDGE_PAY_API_URL || parsed.SASPAY_API_URL || '') || defaultUrl).replace(/\/+$/, '');
+  const apiKey = cleanApiKey(
+    parsed.BRIDGE_PAY_API_KEY ||
+      parsed.BRIDGE_PAY_SECRET_KEY ||
+      parsed.SASPAY_API_KEY ||
+      parsed.SASPAY_SECRET_KEY ||
+      '',
+  );
+  const proxyConfigured = Boolean(cleanInput(parsed.BRIDGE_PAY_PROXY_URL || parsed.SASPAY_PROXY_URL || ''));
+
+  const apiKeyMode = apiKey ? detectKeyKind(apiKey) : 'ABSENTE';
+  const apiKeyHasWhitespace = /\s/.test(apiKey);
+  const apiKeyHasNonAscii = /[^\x21-\x7E]/.test(apiKey);
+  const apiKeyFormatValid = Boolean(apiKey) && !apiKeyHasWhitespace && !apiKeyHasNonAscii;
+
+  console.log(`- Mode configuré           : ${env}`);
+  console.log(`- Endpoint cible           : ${apiUrl}`);
+  console.log(`- BRIDGE_PAY_API_KEY       : ${apiKey ? 'PRESENT' : 'MISSING'}`);
+  console.log(`- Type de préfixe          : ${apiKeyMode}`);
+  console.log(`- Longueur de la clé       : ${apiKey.length} caractères`);
+  console.log(`- Format valide (ASCII)    : ${apiKeyFormatValid ? 'OUI' : 'NON'}`);
+  console.log(`- Espaces internes         : ${apiKeyHasWhitespace ? 'OUI (CORROMPUE)' : 'NON'}`);
+  console.log(`- Caractères non-ASCII     : ${apiKeyHasNonAscii ? 'OUI (CORROMPUE)' : 'NON'}`);
+  console.log(`- Proxy configuré          : ${proxyConfigured ? 'OUI' : 'NON'}`);
+
+  if (!apiKey) {
+    console.error('\n[DIAGNOSTIC] BRIDGE_PAY_API_KEY est absente dans .env.');
+    process.exit(1);
+  }
+  if (!apiKeyFormatValid) {
+    console.error(
+      '\n[DIAGNOSTIC] La clé API contient des espaces internes ou caractères invisibles/non-ASCII (souvent dû à un copier-coller mobile/SSH).',
+    );
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(`${apiUrl}/checkout-sessions/?limit=1`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+    const rawBody = await res.text();
+    const detail = extractGatewayDetailFromText(rawBody);
+
+    console.log('\nRéponse de la passerelle (GET /checkout-sessions/?limit=1) :');
+    console.log(`- Statut HTTP              : ${res.status}`);
+    console.log(`- Détail passerelle        : ${detail || '(aucun détail retourné)'}`);
+
+    if (res.status === 200 || res.status === 201) {
+      console.log('\n[OK] Authentification LIVE/API acceptée par la passerelle.');
+      process.exit(0);
+    } else if (res.status === 401) {
+      console.error(
+        '\n[DIAGNOSTIC HTTP 401] La passerelle rejette cette clé API via Authorization: Bearer. Vérifiez dans le tableau de bord marchand que cette clé LIVE est active, non révoquée et complète (aucune troncature).',
+      );
+      process.exit(2);
+    } else if (res.status === 403) {
+      console.error(
+        '\n[DIAGNOSTIC HTTP 403] La clé est reconnue mais restreinte (permissions/scope ou liste blanche IP).',
+      );
+      process.exit(2);
+    } else {
+      console.warn(`\n[DIAGNOSTIC] Réponse inattendue HTTP ${res.status}.`);
+      process.exit(2);
+    }
+  } catch (err) {
+    console.error(
+      '\n[ERREUR RÉSEAU] Impossible de contacter la passerelle :',
+      err instanceof Error ? err.message : 'erreur réseau',
+    );
+    process.exit(1);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function runCli() {
   const args = process.argv.slice(2);
   const checkOnly = args.includes('--check');
+  const testAuthOnly = args.includes('--test-auth');
   const explicitPathArg = args.find((a) => !a.startsWith('-'));
   const targetEnvPath = explicitPathArg ? path.resolve(explicitPathArg) : DEFAULT_ENV_PATH;
+
+  if (testAuthOnly) {
+    await runReadOnlyAuthProbe(targetEnvPath);
+    return;
+  }
 
   if (checkOnly) {
     console.log('=== Diagnostic BRIDGE PAY (.env vs serveur actif) ===');

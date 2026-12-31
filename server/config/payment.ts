@@ -43,6 +43,9 @@ export interface BridgePayConfig {
   apiKey: string;
   webhookSecret: string;
   apiKeyMode: GatewayKeyMode;
+  apiKeyFormatValid: boolean;
+  apiKeyHasWhitespace: boolean;
+  apiKeyHasNonAscii: boolean;
   keyModeMismatch: boolean;
   urlModeMismatch: boolean;
   isConfigured: boolean;
@@ -254,7 +257,11 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
   const proxyUrl = proxyCheck.valid ? rawProxyUrl : '';
   const isProxyConfigured = Boolean(proxyUrl);
 
-  const isConfigured = urlCheck.valid && !keyModeMismatch && Boolean(apiKey);
+  const apiKeyHasWhitespace = /\s/.test(apiKey);
+  const apiKeyHasNonAscii = /[^\x21-\x7E]/.test(apiKey);
+  const apiKeyFormatValid = Boolean(apiKey) && !apiKeyHasWhitespace && !apiKeyHasNonAscii;
+
+  const isConfigured = urlCheck.valid && !keyModeMismatch && Boolean(apiKey) && apiKeyFormatValid;
   const isWebhookSecretConfigured = Boolean(webhookSecret);
 
   const liveReadinessIssues: string[] = [];
@@ -263,6 +270,8 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
   }
   if (!apiKey) {
     liveReadinessIssues.push('API_KEY_MISSING');
+  } else if (!apiKeyFormatValid) {
+    liveReadinessIssues.push('API_KEY_INVALID_CHARS');
   } else if (keyModeMismatch) {
     liveReadinessIssues.push('KEY_MODE_MISMATCH');
   } else if (env === 'LIVE' && apiKeyMode !== 'live') {
@@ -283,6 +292,7 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
   const isLiveReady =
     env === 'LIVE' &&
     isConfigured &&
+    apiKeyFormatValid &&
     urlCheck.valid &&
     rawApiUrl.startsWith('https://') &&
     !urlModeMismatch &&
@@ -298,6 +308,9 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
     apiKey,
     webhookSecret,
     apiKeyMode,
+    apiKeyFormatValid,
+    apiKeyHasWhitespace,
+    apiKeyHasNonAscii,
     keyModeMismatch,
     urlModeMismatch,
     isConfigured,

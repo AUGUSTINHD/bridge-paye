@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { syncProjectEnvIfChanged } from '../../config/loadEnv.ts';
 import { getPaymentConfig, type BridgePayConfig } from '../../config/payment.ts';
 import {
   ProviderGatewayError,
@@ -14,7 +15,7 @@ import { paymentHttpRequest } from './proxyFetch.ts';
 
 const WEBHOOK_TOLERANCE_SECONDS = 300;
 
-function extractSafeErrorMessage(rawText: string): string {
+export function extractSafeErrorMessage(rawText: string): string {
   if (!rawText) return '';
   const clean = (s: string) => s.replace(/[\r\n\t]+/g, ' ').trim();
   try {
@@ -22,7 +23,7 @@ function extractSafeErrorMessage(rawText: string): string {
     const parts: string[] = [];
 
     const errObj =
-      typeof parsed.error === 'object' && parsed.error !== null
+      typeof parsed.error === 'object' && parsed.error !== null && !Array.isArray(parsed.error)
         ? (parsed.error as Record<string, unknown>)
         : null;
     if (errObj) {
@@ -32,11 +33,34 @@ function extractSafeErrorMessage(rawText: string): string {
       if (typeof errObj.message === 'string' && errObj.message.trim()) {
         parts.push(clean(errObj.message));
       }
+      // SasPay / DRF wraps auth & gateway errors as { success: false, error: { detail: "..." }, code: 401 }
+      if (typeof errObj.detail === 'string' && errObj.detail.trim()) {
+        parts.push(clean(errObj.detail));
+      } else if (Array.isArray(errObj.detail) && errObj.detail.length > 0) {
+        parts.push(clean(errObj.detail.map(String).join(', ')));
+      }
+      if (Array.isArray(errObj.non_field_errors) && errObj.non_field_errors.length > 0) {
+        parts.push(clean(errObj.non_field_errors.map(String).join(', ')));
+      }
       if (errObj.details && typeof errObj.details === 'object') {
         const detailEntries = Object.entries(errObj.details as Record<string, unknown>)
           .slice(0, 5)
           .map(([k, v]) => `${k}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
         if (detailEntries.length > 0) parts.push(clean(detailEntries.join(' ; ')));
+      }
+      if (parts.length === 0) {
+        const subEntries: string[] = [];
+        for (const [k, v] of Object.entries(errObj)) {
+          if (['code', 'status', 'success'].includes(k)) continue;
+          if (typeof v === 'string' && v.trim()) {
+            subEntries.push(`${k}: ${v}`);
+          } else if (Array.isArray(v) && v.length > 0) {
+            subEntries.push(`${k}: ${v.map(String).join(', ')}`);
+          }
+        }
+        if (subEntries.length > 0) {
+          parts.push(clean(subEntries.slice(0, 5).join(' ; ')));
+        }
       }
     }
 
@@ -55,9 +79,13 @@ function extractSafeErrorMessage(rawText: string): string {
     }
 
     if (parts.length === 0 && parsed.data && typeof parsed.data === 'object') {
-      const dataMsg = (parsed.data as Record<string, unknown>).message;
-      if (typeof dataMsg === 'string' && dataMsg.trim()) {
-        parts.push(clean(dataMsg));
+      const dataObj = parsed.data as Record<string, unknown>;
+      for (const key of ['message', 'detail', 'error']) {
+        const val = dataObj[key];
+        if (typeof val === 'string' && val.trim()) {
+          parts.push(clean(val));
+          break;
+        }
       }
     }
 
@@ -86,7 +114,11 @@ function extractSafeErrorMessage(rawText: string): string {
 
     return parts.join(' ').slice(0, 260);
   } catch {
-    return '';
+    const trimmed = clean(rawText);
+    if (!trimmed || /^<!doctype|^<html/i.test(trimmed)) {
+      return '';
+    }
+    return trimmed.slice(0, 180);
   }
 }
 
@@ -320,7 +352,13 @@ export class BridgePayProvider implements PaymentProviderInterface {
     };
   }
 
-  private assertConfigReady(bp: BridgePayConfig): void {
+  private assertConfigReady(initialBp: BridgePayConfig): BridgePayConfig {
+    let bp = initialBp;
+    if (!bp.apiKey) {
+      // Force an immediate disk re-check once before failing so a freshly updated .env is never missed
+      syncProjectEnvIfChanged(true);
+      bp = getPaymentConfig().bridgePay;
+    }
     if (bp.keyModeMismatch) {
       console.warn('[BRIDGE PAY] Configuration mismatch: API key mode does not match BRIDGE_PAY_ENV');
       throw new ProviderGatewayError(
@@ -348,6 +386,24 @@ export class BridgePayProvider implements PaymentProviderInterface {
         'MISSING_API_KEY',
       );
     }
+    if (!bp.apiKeyFormatValid) {
+      console.warn('[BRIDGE PAY] Configuration error: BRIDGE_PAY_API_KEY contains invalid characters or whitespace');
+      throw new ProviderGatewayError(
+        'Le service de paiement BRIDGE est temporairement indisponible (clé serveur mal formatée).',
+        503,
+        undefined,
+        'INVALID_API_KEY_FORMAT',
+      );
+    }
+    return bp;
+  }
+
+  private buildAuthHeaders(bp: BridgePayConfig, extra?: Record<string, string>): Record<string, string> {
+    return {
+      Accept: 'application/json',
+      Authorization: `Bearer ${bp.apiKey}`,
+      ...(extra || {}),
+    };
   }
 
   private async requestJson(
@@ -414,29 +470,36 @@ export class BridgePayProvider implements PaymentProviderInterface {
     isLiveReady: boolean;
     apiKeyMode: string;
     apiKeyLength: number;
+    apiKeyFormatValid: boolean;
+    apiKeyHasWhitespace: boolean;
+    apiKeyHasNonAscii: boolean;
+    proxyConfigured: boolean;
     webhookSecretConfigured: boolean;
     httpStatus?: number;
+    gatewayDetail?: string;
     message: string;
   }> {
-    const bp = getPaymentConfig().bridgePay;
-    const baseMeta = {
-      env: bp.env,
-      isLiveReady: bp.isLiveReady,
-      apiKeyMode: bp.apiKeyMode,
-      apiKeyLength: bp.apiKey.length,
-      webhookSecretConfigured: bp.isWebhookSecretConfigured,
-    };
+    syncProjectEnvIfChanged(true);
+    let bp = getPaymentConfig().bridgePay;
+    const buildMeta = (current: BridgePayConfig) => ({
+      env: current.env,
+      isLiveReady: current.isLiveReady,
+      apiKeyMode: current.apiKeyMode,
+      apiKeyLength: current.apiKey.length,
+      apiKeyFormatValid: current.apiKeyFormatValid,
+      apiKeyHasWhitespace: current.apiKeyHasWhitespace,
+      apiKeyHasNonAscii: current.apiKeyHasNonAscii,
+      proxyConfigured: current.isProxyConfigured,
+      webhookSecretConfigured: current.isWebhookSecretConfigured,
+    });
 
     try {
-      this.assertConfigReady(bp);
+      bp = this.assertConfigReady(bp);
       let res = await this.requestJson(
         `${bp.apiUrl}/checkout-sessions/?limit=1`,
         {
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${bp.apiKey}`,
-            Accept: 'application/json',
-          },
+          headers: this.buildAuthHeaders(bp),
         },
         '/checkout-sessions/',
       );
@@ -446,10 +509,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
           `${bp.apiUrl}/transactions/?limit=1`,
           {
             method: 'GET',
-            headers: {
-              Authorization: `Bearer ${bp.apiKey}`,
-              Accept: 'application/json',
-            },
+            headers: this.buildAuthHeaders(bp),
           },
           '/transactions/',
         );
@@ -457,7 +517,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
       if (res.ok) {
         return {
-          ...baseMeta,
+          ...buildMeta(bp),
           ok: true,
           httpStatus: res.status,
           message: `Connexion BRIDGE PAY (${bp.env}) réussie : les identifiants serveur sont valides et opérationnels.`,
@@ -465,19 +525,28 @@ export class BridgePayProvider implements PaymentProviderInterface {
       }
 
       const detail = extractSafeErrorMessage(res.rawText);
-      console.warn('[BRIDGE PAY] Auth check rejected:', { status: res.status, detail: sanitizeBridgeErrorMessage(detail, 'rejected') });
+      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'rejected') : 'rejected';
+      console.warn('[BRIDGE PAY] Auth check rejected:', {
+        status: res.status,
+        env: bp.env,
+        apiKeyMode: bp.apiKeyMode,
+        detail: safeDetail,
+      });
       return {
-        ...baseMeta,
+        ...buildMeta(bp),
         ok: false,
         httpStatus: res.status,
+        gatewayDetail: safeDetail,
         message:
-          res.status === 401 || res.status === 403
-            ? `Authentification BRIDGE PAY refusée. Vérifiez la clé API serveur et le mode ${bp.env}.`
-            : `La passerelle BRIDGE PAY a retourné un statut inattendu (${res.status}).`,
+          res.status === 401
+            ? `Clé API rejetée en mode ${bp.env} (${safeDetail}). Vérifiez que la clé sk_${bp.env.toLowerCase()}_ enregistrée dans .env est active, complète et non révoquée.`
+            : res.status === 403
+              ? `Accès refusé en mode ${bp.env} (${safeDetail}). Vérifiez les permissions de la clé API et la liste blanche IP.`
+              : `La passerelle BRIDGE PAY a retourné un statut inattendu (${res.status}).`,
       };
     } catch (err) {
       return {
-        ...baseMeta,
+        ...buildMeta(bp),
         ok: false,
         message: err instanceof Error ? sanitizeBridgeErrorMessage(err.message) : 'Échec du test de connexion BRIDGE PAY.',
       };
@@ -486,8 +555,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
   public async initiatePayment(payload: PaymentInitRequest): Promise<PaymentInitResponse> {
     const cfg = getPaymentConfig();
-    const bp = cfg.bridgePay;
-    this.assertConfigReady(bp);
+    const bp = this.assertConfigReady(cfg.bridgePay);
 
     const cleanAppUrl = cfg.appUrl.replace(/\/+$/, '');
     const refEncoded = encodeURIComponent(payload.reference);
@@ -532,12 +600,10 @@ export class BridgePayProvider implements PaymentProviderInterface {
       `${bp.apiUrl}/payments/softpay/`,
       {
         method: 'POST',
-        headers: {
+        headers: this.buildAuthHeaders(bp, {
           'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${bp.apiKey}`,
           'Idempotency-Key': payload.idempotencyKey,
-        },
+        }),
         body: JSON.stringify(body),
       },
       '/payments/softpay/',
@@ -545,7 +611,10 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
     if (!res.ok) {
       const detail = extractSafeErrorMessage(res.rawText);
-      console.warn(`[BRIDGE PAY] Payment initiation rejected (${res.status}) ref=${payload.reference}: ${detail || 'upstream_error'}`);
+      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'upstream_error') : 'upstream_error';
+      console.warn(
+        `[BRIDGE PAY] Payment initiation rejected (${res.status}) env=${bp.env} keyMode=${bp.apiKeyMode} ref=${payload.reference}: ${safeDetail}`,
+      );
       if (res.status === 401 || res.status === 403) {
         throw new ProviderGatewayError(
           'BRIDGE ne peut pas initialiser ce paiement pour le moment. Contactez le support si le problème persiste.',
@@ -610,18 +679,14 @@ export class BridgePayProvider implements PaymentProviderInterface {
   }
 
   public async verifyTransaction(providerReference: string): Promise<PaymentVerifyResponse> {
-    const bp = getPaymentConfig().bridgePay;
-    this.assertConfigReady(bp);
+    const bp = this.assertConfigReady(getPaymentConfig().bridgePay);
 
     const encodedRef = encodeURIComponent(providerReference);
     let res = await this.requestJson(
       `${bp.apiUrl}/payments/${encodedRef}/verify/`,
       {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${bp.apiKey}`,
-          Accept: 'application/json',
-        },
+        headers: this.buildAuthHeaders(bp),
       },
       '/payments/:id/verify/',
     );
@@ -632,10 +697,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
         `${bp.apiUrl}/checkout-sessions/${encodedRef}/`,
         {
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${bp.apiKey}`,
-            Accept: 'application/json',
-          },
+          headers: this.buildAuthHeaders(bp),
         },
         '/checkout-sessions/:id/',
       );
@@ -646,10 +708,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
         `${bp.apiUrl}/transactions/${encodedRef}/`,
         {
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${bp.apiKey}`,
-            Accept: 'application/json',
-          },
+          headers: this.buildAuthHeaders(bp),
         },
         '/transactions/:id/',
       );
@@ -731,8 +790,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
   }
 
   public async processPayout(payload: PayoutRequest): Promise<PayoutResponse> {
-    const bp = getPaymentConfig().bridgePay;
-    this.assertConfigReady(bp);
+    const bp = this.assertConfigReady(getPaymentConfig().bridgePay);
 
     const phone = normalizePhone(payload.recipientAccount);
     if (!phone) {
@@ -766,12 +824,10 @@ export class BridgePayProvider implements PaymentProviderInterface {
       `${bp.apiUrl}/payouts/initialize/`,
       {
         method: 'POST',
-        headers: {
+        headers: this.buildAuthHeaders(bp, {
           'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Bearer ${bp.apiKey}`,
           'Idempotency-Key': payload.idempotencyKey,
-        },
+        }),
         body: JSON.stringify({
           amount: amountFormatted,
           currency,
@@ -790,8 +846,11 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
     if (!res.ok) {
       const detail = extractSafeErrorMessage(res.rawText);
+      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'upstream_error') : 'upstream_error';
       const lower = `${detail} ${res.rawText}`.toLowerCase();
-      console.warn(`[BRIDGE PAY] Payout initiation rejected (${res.status}) ref=${payload.reference}: ${detail || 'upstream_error'}`);
+      console.warn(
+        `[BRIDGE PAY] Payout initiation rejected (${res.status}) env=${bp.env} keyMode=${bp.apiKeyMode} ref=${payload.reference}: ${safeDetail}`,
+      );
       if (lower.includes('whitelist') || lower.includes('ip_not_whitelisted') || lower.includes('not whitelisted')) {
         throw new ProviderGatewayError(
           'Les retraits automatiques nécessitent l’autorisation de l’adresse IP fixe du serveur (vérifiez votre IP dans Admin → Passerelles).',
@@ -816,7 +875,15 @@ export class BridgePayProvider implements PaymentProviderInterface {
           'CURRENCY_COUNTRY_MISMATCH',
         );
       }
-      if (res.status === 401 || res.status === 403) {
+      if (res.status === 401) {
+        throw new ProviderGatewayError(
+          'Authentification du service de retrait refusée (clé API serveur invalide, expirée ou révoquée).',
+          502,
+          res.status,
+          'PAYOUT_AUTH_ERROR',
+        );
+      }
+      if (res.status === 403) {
         throw new ProviderGatewayError(
           'Les retraits automatiques ne sont pas encore activés sur votre espace (vérifiez les droits PAYOUT et la liste blanche IP).',
           403,
@@ -867,18 +934,14 @@ export class BridgePayProvider implements PaymentProviderInterface {
   }
 
   public async verifyPayout(providerReference: string): Promise<PaymentVerifyResponse> {
-    const bp = getPaymentConfig().bridgePay;
-    this.assertConfigReady(bp);
+    const bp = this.assertConfigReady(getPaymentConfig().bridgePay);
 
     const encodedRef = encodeURIComponent(providerReference);
     let res = await this.requestJson(
       `${bp.apiUrl}/payouts/${encodedRef}/verify/`,
       {
         method: 'GET',
-        headers: {
-          Authorization: `Bearer ${bp.apiKey}`,
-          Accept: 'application/json',
-        },
+        headers: this.buildAuthHeaders(bp),
       },
       '/payouts/:id/verify/',
     );
@@ -888,10 +951,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
         `${bp.apiUrl}/payouts/${encodedRef}/`,
         {
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${bp.apiKey}`,
-            Accept: 'application/json',
-          },
+          headers: this.buildAuthHeaders(bp),
         },
         '/payouts/:id/',
       );
@@ -902,10 +962,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
         `${bp.apiUrl}/transactions/${encodedRef}/`,
         {
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${bp.apiKey}`,
-            Accept: 'application/json',
-          },
+          headers: this.buildAuthHeaders(bp),
         },
         '/transactions/:id/',
       );

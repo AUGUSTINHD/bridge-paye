@@ -148,6 +148,7 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
       firestoreVerified: fb.firestoreVerified,
       projectId: fb.projectId,
       databaseId: fb.databaseId,
+      envPresence: fb.envPresence,
     },
     timestamp: new Date().toISOString(),
   });
@@ -229,6 +230,7 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
       configured: cfg.bridgePay.isConfigured,
       liveReady: cfg.bridgePay.isLiveReady,
       apiKeyMode: cfg.bridgePay.apiKeyMode,
+      apiKeyFormatValid: cfg.bridgePay.apiKeyFormatValid,
       keyModeMismatch: cfg.bridgePay.keyModeMismatch,
       urlModeMismatch: cfg.bridgePay.urlModeMismatch,
       webhookSecretConfigured: cfg.bridgePay.isWebhookSecretConfigured,

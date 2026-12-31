@@ -22,6 +22,16 @@ export type FirebaseAdminCredentialMode =
   | 'CLOUD_ADC'
   | 'UNCONFIGURED';
 
+export type EnvVarPresence = 'PRESENT' | 'MISSING';
+
+export interface FirebaseAdminEnvPresence {
+  FIREBASE_SERVICE_ACCOUNT_BASE64: EnvVarPresence;
+  FIREBASE_CLIENT_EMAIL: EnvVarPresence;
+  FIREBASE_PRIVATE_KEY: EnvVarPresence;
+  FIREBASE_SERVICE_ACCOUNT_JSON: EnvVarPresence;
+  GOOGLE_APPLICATION_CREDENTIALS: EnvVarPresence;
+}
+
 export interface FirebaseAdminStatus {
   mode: FirebaseAdminCredentialMode;
   credentialsReady: boolean;
@@ -29,6 +39,7 @@ export interface FirebaseAdminStatus {
   projectId: string;
   databaseId: string;
   reason?: string;
+  envPresence?: FirebaseAdminEnvPresence;
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -371,8 +382,21 @@ export function isAdminDbConfigured(): boolean {
   return status.credentialsReady;
 }
 
+function getFirebaseAdminEnvPresence(): FirebaseAdminEnvPresence {
+  return {
+    FIREBASE_SERVICE_ACCOUNT_BASE64: cleanEnv(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64) ? 'PRESENT' : 'MISSING',
+    FIREBASE_CLIENT_EMAIL: cleanEnv(process.env.FIREBASE_CLIENT_EMAIL) ? 'PRESENT' : 'MISSING',
+    FIREBASE_PRIVATE_KEY: cleanEnv(process.env.FIREBASE_PRIVATE_KEY) ? 'PRESENT' : 'MISSING',
+    FIREBASE_SERVICE_ACCOUNT_JSON: cleanEnv(process.env.FIREBASE_SERVICE_ACCOUNT_JSON) ? 'PRESENT' : 'MISSING',
+    GOOGLE_APPLICATION_CREDENTIALS: cleanEnv(process.env.GOOGLE_APPLICATION_CREDENTIALS) ? 'PRESENT' : 'MISSING',
+  };
+}
+
 export function getFirebaseAdminStatus(): FirebaseAdminStatus {
-  return { ...status };
+  return {
+    ...status,
+    envPresence: getFirebaseAdminEnvPresence(),
+  };
 }
 
 export function isFirebaseCredentialError(err: unknown): boolean {

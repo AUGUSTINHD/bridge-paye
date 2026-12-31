@@ -10,11 +10,15 @@ import {
   syncProjectEnvIfChanged,
 } from '../server/config/loadEnv.ts';
 import { getPaymentConfig } from '../server/config/payment.ts';
+import { getFirebaseAdminStatus } from '../server/config/firebaseAdmin.ts';
 import {
   ProviderGatewayError,
   sanitizeBridgeErrorMessage,
 } from '../server/services/payments/PaymentProviderInterface.ts';
-import { verifyBridgePayWebhookPayload } from '../server/services/payments/BridgePayProvider.ts';
+import {
+  extractSafeErrorMessage,
+  verifyBridgePayWebhookPayload,
+} from '../server/services/payments/BridgePayProvider.ts';
 import { CustomPaymentProvider } from '../server/services/payments/CustomPaymentProvider.ts';
 import { paymentService } from '../server/services/payments/PaymentService.ts';
 import { validatePaymentLinkForCheckout } from '../server/routes/api.ts';
@@ -577,6 +581,131 @@ async function main() {
       }
       loadProjectEnv({ force: true });
       fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  // 14. SasPay DRF error.detail / non_field_errors extraction (prevents masking real 401 reason as upstream_error)
+  await test('extractSafeErrorMessage extracts SasPay nested error.detail and non_field_errors', () => {
+    assert.equal(
+      extractSafeErrorMessage('{"success":false,"error":{"detail":"Clé API invalide."},"code":401}'),
+      'Clé API invalide.',
+    );
+    assert.equal(
+      extractSafeErrorMessage(
+        '{"success":false,"error":{"detail":"Informations d\'authentification non fournies."},"code":401}',
+      ),
+      "Informations d'authentification non fournies.",
+    );
+    assert.equal(
+      extractSafeErrorMessage('{"success":false,"error":{"non_field_errors":["IP non autorisée"]},"code":403}'),
+      'IP non autorisée',
+    );
+    assert.equal(
+      extractSafeErrorMessage('{"success":false,"data":{"detail":"Compte marchand suspendu"}}'),
+      'Compte marchand suspendu',
+    );
+    assert.equal(extractSafeErrorMessage('<html><body>502 Bad Gateway</body></html>'), '');
+  });
+
+  // 15. API key character integrity detection (catches mobile/SSH copy-paste whitespace or non-ASCII corruption)
+  await test('payment config flags apiKeyFormatValid=false and API_KEY_INVALID_CHARS for corrupted keys', () => {
+    const keys = [
+      'BRIDGE_PAY_ENV',
+      'BRIDGE_PAY_API_KEY',
+      'BRIDGE_PAY_WEBHOOK_SECRET',
+      'BRIDGE_PAY_API_URL',
+    ] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keys) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    try {
+      process.env.BRIDGE_PAY_ENV = 'LIVE';
+      process.env.BRIDGE_PAY_WEBHOOK_SECRET = 'whsec_valid_placeholder';
+      process.env.BRIDGE_PAY_API_KEY = 'sk_live_with internal space';
+      const spaceCfg = getPaymentConfig().bridgePay;
+      assert.equal(spaceCfg.apiKeyFormatValid, false);
+      assert.equal(spaceCfg.apiKeyHasWhitespace, true);
+      assert.equal(spaceCfg.isLiveReady, false);
+      assert.ok(spaceCfg.liveReadinessIssues.includes('API_KEY_INVALID_CHARS'));
+
+      process.env.BRIDGE_PAY_API_KEY = 'sk_live_with_non_ascii_é';
+      const nonAsciiCfg = getPaymentConfig().bridgePay;
+      assert.equal(nonAsciiCfg.apiKeyFormatValid, false);
+      assert.equal(nonAsciiCfg.apiKeyHasNonAscii, true);
+      assert.equal(nonAsciiCfg.isLiveReady, false);
+      assert.ok(nonAsciiCfg.liveReadinessIssues.includes('API_KEY_INVALID_CHARS'));
+
+      process.env.BRIDGE_PAY_API_KEY = 'sk_live_clean_ascii_key_12345';
+      const cleanCfg = getPaymentConfig().bridgePay;
+      assert.equal(cleanCfg.apiKeyFormatValid, true);
+      assert.equal(cleanCfg.apiKeyHasWhitespace, false);
+      assert.equal(cleanCfg.apiKeyHasNonAscii, false);
+      assert.equal(cleanCfg.isLiveReady, true);
+    } finally {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+  });
+
+  // 16. Atomic loadProjectEnv({ force: true }) preserves loaded process.env keys if a subsequent reload finds no readable .env
+  await test('atomic loadProjectEnv preserves loaded BRIDGE_PAY_API_KEY when a subsequent reload hits a missing/unreadable file', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-atomic-env-'));
+    const tmpEnv = path.join(tmpDir, '.env');
+    const keysToRestore = ['BRIDGE_ENV_FILE', 'BRIDGE_PAY_ENV', 'BRIDGE_PAY_API_KEY', 'BRIDGE_PAY_WEBHOOK_SECRET'] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keysToRestore) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    try {
+      fs.writeFileSync(
+        tmpEnv,
+        ['BRIDGE_PAY_ENV=LIVE', 'BRIDGE_PAY_API_KEY=sk_live_atomic_placeholder', 'BRIDGE_PAY_WEBHOOK_SECRET=whsec_atomic'].join('\n'),
+        'utf8',
+      );
+      process.env.BRIDGE_ENV_FILE = tmpEnv;
+      const firstDiag = loadProjectEnv({ force: true });
+      assert.equal(firstDiag.envFileFound, true);
+      assert.equal(process.env.BRIDGE_PAY_API_KEY, 'sk_live_atomic_placeholder');
+
+      // Remove the file to simulate a transient unlink/recreate window during a forced reload
+      fs.unlinkSync(tmpEnv);
+      const secondDiag = loadProjectEnv({ envFilePath: tmpEnv, force: true });
+      assert.equal(secondDiag.envFileFound, false);
+
+      // Even a forced reload on process.env with no readable file must NOT wipe previously loaded keys
+      const thirdDiag = loadProjectEnv({ force: true });
+      assert.equal(thirdDiag.loadedFilesCount >= 0, true);
+      assert.equal(process.env.BRIDGE_PAY_API_KEY, 'sk_live_atomic_placeholder');
+      assert.equal(process.env.BRIDGE_PAY_WEBHOOK_SECRET, 'whsec_atomic');
+    } finally {
+      for (const k of keysToRestore) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+      loadProjectEnv({ force: true });
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  // 17. Firebase Admin diagnostic exposes strictly PRESENT/MISSING envPresence without leaking secret values
+  await test('getFirebaseAdminStatus reports strictly PRESENT/MISSING envPresence without secret exposure', () => {
+    const fbStatus = getFirebaseAdminStatus();
+    assert.ok(fbStatus.envPresence, 'Expected envPresence on FirebaseAdminStatus');
+    const expectedKeys = [
+      'FIREBASE_SERVICE_ACCOUNT_BASE64',
+      'FIREBASE_CLIENT_EMAIL',
+      'FIREBASE_PRIVATE_KEY',
+      'FIREBASE_SERVICE_ACCOUNT_JSON',
+      'GOOGLE_APPLICATION_CREDENTIALS',
+    ] as const;
+    for (const k of expectedKeys) {
+      const val = fbStatus.envPresence[k];
+      assert.ok(val === 'PRESENT' || val === 'MISSING', `Unexpected envPresence value for ${k}: ${String(val)}`);
     }
   });
 

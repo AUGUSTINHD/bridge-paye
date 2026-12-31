@@ -187,7 +187,12 @@ export function parseEnvSafely(rawContent: string): {
 
 function resolveCandidateEnvFiles(explicitPath?: string, targetEnv: NodeJS.ProcessEnv = process.env): string[] {
   if (explicitPath) {
-    return [path.resolve(explicitPath)];
+    const resolved = path.resolve(explicitPath);
+    try {
+      return fs.existsSync(resolved) && fs.statSync(resolved).isFile() ? [resolved] : [];
+    } catch {
+      return [];
+    }
   }
 
   const candidates: string[] = [];
@@ -294,15 +299,8 @@ export function loadProjectEnv(options?: {
     reloadedFromDiskCount: isCustomTarget ? 0 : diagnostics.reloadedFromDiskCount,
   };
 
-  if (!isCustomTarget && options?.force) {
-    // Clear only keys previously loaded from .env so updated/removed entries refresh cleanly,
-    // without EVER touching external runtime variables.
-    for (const prevKey of dotenvLoadedKeys) {
-      delete targetEnv[prevKey];
-    }
-    dotenvLoadedKeys.clear();
-    envFilePresentKeys.clear();
-  }
+  const stagedValues = new Map<string, string>();
+  const stagedPresentKeys = new Set<string>();
 
   for (const envPath of existingFiles) {
     try {
@@ -345,25 +343,12 @@ export function loadProjectEnv(options?: {
         if (!cleanKey) continue;
 
         const valueIsNonEmpty = !isEffectivelyEmptyEnvValue(value);
-        if (valueIsNonEmpty && !isCustomTarget) {
-          envFilePresentKeys.add(cleanKey);
-        }
+        if (!valueIsNonEmpty) continue;
 
-        const existing = targetEnv[cleanKey];
-        const hasExistingNonEmpty = !isEffectivelyEmptyEnvValue(existing);
-        if (hasExistingNonEmpty) {
-          continue;
-        }
-
-        if (valueIsNonEmpty) {
-          if (typeof existing === 'string') {
-            result.filledEmptyKeysCount += 1;
-          }
-          targetEnv[cleanKey] = value;
-          result.loadedKeysCount += 1;
-          if (!isCustomTarget) {
-            dotenvLoadedKeys.add(cleanKey);
-          }
+        stagedPresentKeys.add(cleanKey);
+        // Preserve higher-priority file precedence (first file wins for non-empty values)
+        if (!stagedValues.has(cleanKey)) {
+          stagedValues.set(cleanKey, value);
         }
       }
     } catch (err) {
@@ -377,6 +362,44 @@ export function loadProjectEnv(options?: {
         result.parseError = true;
         console.warn('[BRIDGE Env] Impossible de lire ou d’analyser le fichier .env à la racine du projet.');
       }
+    }
+  }
+
+  // Atomic swap on force reload: ONLY remove old dotenv-sourced keys if at least one .env file
+  // was successfully read and parsed. Never wipe live process.env secrets on a transient read/EACCES/missing-file window.
+  const canSafelyReplaceDotenvKeys = result.loadedFilesCount > 0;
+
+  if (!isCustomTarget && options?.force && canSafelyReplaceDotenvKeys) {
+    for (const prevKey of Array.from(dotenvLoadedKeys)) {
+      if (!stagedValues.has(prevKey)) {
+        delete targetEnv[prevKey];
+        dotenvLoadedKeys.delete(prevKey);
+      }
+    }
+    envFilePresentKeys.clear();
+  }
+
+  if (!isCustomTarget && canSafelyReplaceDotenvKeys) {
+    for (const k of stagedPresentKeys) {
+      envFilePresentKeys.add(k);
+    }
+  }
+
+  for (const [cleanKey, value] of stagedValues.entries()) {
+    const existing = targetEnv[cleanKey];
+    const wasLoadedFromDotenv = !isCustomTarget && dotenvLoadedKeys.has(cleanKey);
+    const hasExternalNonEmpty = !wasLoadedFromDotenv && !isEffectivelyEmptyEnvValue(existing);
+    if (hasExternalNonEmpty) {
+      continue;
+    }
+
+    if (typeof existing === 'string' && isEffectivelyEmptyEnvValue(existing)) {
+      result.filledEmptyKeysCount += 1;
+    }
+    targetEnv[cleanKey] = value;
+    result.loadedKeysCount += 1;
+    if (!isCustomTarget) {
+      dotenvLoadedKeys.add(cleanKey);
     }
   }
 
