@@ -6,6 +6,7 @@ import dotenv from 'dotenv';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
+const SERVER_STARTED_AT = new Date().toISOString();
 
 export type EnvValueSource = 'EXTERNAL_ENV' | 'DOTENV_FILE' | 'MISSING';
 export type EnvPresenceFlag = 'PRESENT' | 'MISSING';
@@ -16,6 +17,11 @@ export interface EnvLoadDiagnostics {
   envFileFound: boolean;
   envFileReadable: boolean;
   envFilePermissionError: boolean;
+  processUidMatchesEnvOwner: boolean | null;
+  envFileMtimeIso: string | null;
+  serverStartedAt: string;
+  runningUnderPm2: boolean;
+  bridgeEnvFileConfigured: boolean;
   loadedFilesCount: number;
   loadedFileNames: string[];
   loadedKeysCount: number;
@@ -45,13 +51,15 @@ export function stripInvisibleEnvNoise(value: string): string {
 
 /**
  * Returns true if an env value is missing, whitespace-only, invisible-chars-only,
- * or consists solely of empty quotes (e.g. `""`, `''`, `“”`) that would evaluate
- * to empty after payment config normalization.
+ * empty quotes (`""`, `''`, `“”`), or a bare header prefix (`Bearer `, `Authorization:`)
+ * that would evaluate to empty after payment config normalization.
  */
 export function isEffectivelyEmptyEnvValue(value: string | undefined): boolean {
   if (typeof value !== 'string') return true;
   const cleaned = stripInvisibleEnvNoise(value)
     .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .replace(/^(X-Public-Key|X-Secret-Key|X-API-Key|Api-Key|Authorization|Bearer)\s*[:=]\s*$/i, '')
+    .replace(/^Bearer\s*$/i, '')
     .trim();
   return cleaned.length === 0;
 }
@@ -70,6 +78,11 @@ const diagnostics: EnvLoadDiagnostics = {
   envFileFound: false,
   envFileReadable: false,
   envFilePermissionError: false,
+  processUidMatchesEnvOwner: null,
+  envFileMtimeIso: null,
+  serverStartedAt: SERVER_STARTED_AT,
+  runningUnderPm2: Boolean(process.env.pm_id || process.env.PM2_HOME),
+  bridgeEnvFileConfigured: !isEffectivelyEmptyEnvValue(process.env.BRIDGE_ENV_FILE),
   loadedFilesCount: 0,
   loadedFileNames: [],
   loadedKeysCount: 0,
@@ -88,11 +101,12 @@ let lastFileSignature = '';
 let lastSignatureCheckAt = 0;
 
 function sanitizeEnvContent(raw: string): string {
-  // Strip UTF-8 BOM, ANSI escapes, zero-width chars, and normalize `export KEY =` lines
+  // Normalize CRLF and standalone CR (\r) line endings, strip UTF-8 BOM, ANSI escapes,
+  // zero-width chars, and normalize `export KEY =` lines so dotenv parses every line cleanly.
   return raw
     .replace(/^\uFEFF/, '')
     .replace(ANSI_ESCAPE_RE, '')
-    .split(/\r?\n/)
+    .split(/\r\n|\r|\n/)
     .map((line) =>
       line
         .replace(/^[\u200B-\u200F\u202A-\u202E\u2060\uFEFF]+/, '')
@@ -108,7 +122,7 @@ function cleanParsedValue(value: string): string {
   return value.replace(ANSI_ESCAPE_RE, '').replace(INVISIBLE_CHARS_RE, '');
 }
 
-function parseEnvSafely(rawContent: string): {
+export function parseEnvSafely(rawContent: string): {
   parsed: Record<string, string>;
   unparsedLinesDetected: boolean;
   recoveredUnparsedKeysCount: number;
@@ -220,7 +234,8 @@ function computeFilesSignature(files: string[]): string {
     .map((filePath) => {
       try {
         const st = fs.statSync(filePath);
-        return `${filePath}:${st.ino}:${st.mtimeMs}:${st.size}`;
+        // Include ctimeMs, mode, uid, gid so chmod/chown fixes trigger an automatic reload
+        return `${filePath}:${st.ino}:${st.mtimeMs}:${st.ctimeMs}:${st.size}:${st.mode}:${st.uid}:${st.gid}`;
       } catch {
         return `${filePath}:ERR`;
       }
@@ -239,6 +254,7 @@ function computeFilesSignature(files: string[]): string {
  * - Never overwrites a non-empty external variable.
  * - Recovers variables that are missing OR present as empty/whitespace/empty-quote strings in process.env (PM2 pitfall).
  * - Recovers valid single-line variables even if an unrelated earlier line has an unclosed quote.
+ * - Handles CRLF and bare CR (\r) line endings safely.
  * - Never logs or exposes any secret values.
  */
 export function loadProjectEnv(options?: {
@@ -254,6 +270,7 @@ export function loadProjectEnv(options?: {
   }
 
   const existingFiles = resolveCandidateEnvFiles(options?.envFilePath, targetEnv);
+  const currentUid = typeof process.getuid === 'function' ? process.getuid() : null;
 
   const result: EnvLoadDiagnostics = {
     projectRoot: PROJECT_ROOT,
@@ -261,6 +278,11 @@ export function loadProjectEnv(options?: {
     envFileFound: existingFiles.length > 0,
     envFileReadable: false,
     envFilePermissionError: false,
+    processUidMatchesEnvOwner: null,
+    envFileMtimeIso: null,
+    serverStartedAt: SERVER_STARTED_AT,
+    runningUnderPm2: Boolean(targetEnv.pm_id || targetEnv.PM2_HOME),
+    bridgeEnvFileConfigured: !isEffectivelyEmptyEnvValue(targetEnv.BRIDGE_ENV_FILE),
     loadedFilesCount: 0,
     loadedFileNames: [],
     loadedKeysCount: 0,
@@ -283,6 +305,18 @@ export function loadProjectEnv(options?: {
   }
 
   for (const envPath of existingFiles) {
+    try {
+      const st = fs.statSync(envPath);
+      if (!result.envFileMtimeIso) {
+        result.envFileMtimeIso = new Date(st.mtimeMs).toISOString();
+      }
+      if (currentUid !== null && result.processUidMatchesEnvOwner === null) {
+        result.processUidMatchesEnvOwner = st.uid === currentUid || currentUid === 0;
+      }
+    } catch {
+      // Ignore stat errors here; readFileSync below will report exact error
+    }
+
     try {
       const rawContent = fs.readFileSync(envPath, 'utf8');
       result.envFileReadable = true;
@@ -358,7 +392,7 @@ export function loadProjectEnv(options?: {
 
 /**
  * Lightweight, throttled check that reloads `.env` automatically if the file on disk
- * was created or modified after process startup (e.g. via scripts/configure-vps-secrets.mjs).
+ * was created, modified, or had its permissions/ownership changed after process startup.
  * Never overwrites non-empty external environment variables and never logs secret values.
  */
 export function syncProjectEnvIfChanged(forceCheck = false): boolean {
@@ -374,7 +408,7 @@ export function syncProjectEnvIfChanged(forceCheck = false): boolean {
 
   const existingFiles = resolveCandidateEnvFiles(undefined, process.env);
   const nextSignature = computeFilesSignature(existingFiles);
-  if (nextSignature === lastFileSignature) {
+  if (nextSignature === lastFileSignature && !diagnostics.envFilePermissionError) {
     return false;
   }
 

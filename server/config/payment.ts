@@ -107,7 +107,7 @@ function cleanEnvString(value: string | undefined): string {
 function cleanKeyValue(value: string | undefined): string {
   return cleanEnvString(value)
     .replace(/^(X-Public-Key|X-Secret-Key|X-API-Key|Api-Key|Authorization|Bearer)\s*[:=]\s*/i, '')
-    .replace(/^Bearer\s+/i, '')
+    .replace(/^Bearer(?:\s+|$)/i, '')
     .trim();
 }
 

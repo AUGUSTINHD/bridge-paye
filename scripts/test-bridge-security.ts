@@ -3,7 +3,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadProjectEnv } from '../server/config/loadEnv.ts';
+import {
+  getEnvFileVarPresence,
+  getProcessEnvVarPresence,
+  loadProjectEnv,
+  syncProjectEnvIfChanged,
+} from '../server/config/loadEnv.ts';
 import { getPaymentConfig } from '../server/config/payment.ts';
 import {
   ProviderGatewayError,
@@ -445,20 +450,134 @@ async function main() {
     }
   });
 
-  // 12. PM2 ecosystem.config.cjs points explicitly to project .env without embedding any secret values
-  await test('ecosystem.config.cjs defines BRIDGE_ENV_FILE and stores zero secrets', async () => {
+  // 12. PM2 ecosystem.config.cjs runs Node directly (no npx orphan wrapper), sets BRIDGE_ENV_FILE, and stores zero secrets
+  await test('ecosystem.config.cjs uses direct node --import tsx, defines BRIDGE_ENV_FILE, and stores zero secrets', async () => {
     const ecosystemMod = (await import('../ecosystem.config.cjs')) as {
-      default?: { apps?: Array<{ name?: string; cwd?: string; env?: Record<string, unknown> }> };
-      apps?: Array<{ name?: string; cwd?: string; env?: Record<string, unknown> }>;
+      default?: {
+        apps?: Array<{
+          name?: string;
+          cwd?: string;
+          script?: string;
+          interpreter?: string;
+          interpreter_args?: string;
+          env?: Record<string, unknown>;
+        }>;
+      };
+      apps?: Array<{
+        name?: string;
+        cwd?: string;
+        script?: string;
+        interpreter?: string;
+        interpreter_args?: string;
+        env?: Record<string, unknown>;
+      }>;
     };
     const apps = ecosystemMod.default?.apps || ecosystemMod.apps || [];
     assert.ok(apps.length >= 1, 'Expected at least one PM2 app in ecosystem.config.cjs');
     const app = apps[0];
     assert.equal(app.name, 'bridge');
+    assert.notEqual(app.script, 'npx', 'PM2 must not wrap server.ts in npx (prevents orphan grandchild PIDs on port 3000)');
+    assert.equal(app.interpreter, 'node');
+    assert.equal(app.interpreter_args, '--import tsx');
     assert.equal(app.env?.NODE_ENV, 'production');
     assert.equal(path.basename(String(app.env?.BRIDGE_ENV_FILE || '')), '.env');
     assert.equal('BRIDGE_PAY_API_KEY' in (app.env || {}), false);
     assert.equal('BRIDGE_PAY_WEBHOOK_SECRET' in (app.env || {}), false);
+  });
+
+  // 13. End-to-end reproduction of VPS discrepancy (bare CR line endings, prefix-only PM2 noise,
+  //     and live reload after configure-vps-secrets.mjs writes secrets to .env with chmod 600)
+  await test('reproduces and fixes .env write vs server read discrepancy (CR endings, PM2 noise, and live reload)', async () => {
+    const { upsertEnvSecretsFile } = (await import('./configure-vps-secrets.mjs')) as {
+      upsertEnvSecretsFile: (
+        envPath: string,
+        updates: Record<string, string>,
+      ) => {
+        envFilePath: string;
+        updatedKeys: string[];
+        verification: { envFileExists: boolean; readable: boolean; status: Record<string, string> };
+      };
+    };
+
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-vps-repro-'));
+    const tmpEnv = path.join(tmpDir, '.env');
+
+    const keysToRestore = [
+      'BRIDGE_ENV_FILE',
+      'BRIDGE_PAY_ENV',
+      'BRIDGE_PAY_API_KEY',
+      'BRIDGE_PAY_SECRET_KEY',
+      'BRIDGE_PAY_WEBHOOK_SECRET',
+      'BRIDGE_PAY_API_URL',
+      'SASPAY_ENV',
+      'SASPAY_API_KEY',
+      'SASPAY_SECRET_KEY',
+      'SASPAY_WEBHOOK_SECRET',
+      'SASPAY_API_URL',
+    ] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keysToRestore) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+
+    try {
+      // Phase A: Simulate VPS .env containing bare CR (\r) line endings and only BRIDGE_PAY_ENV=LIVE (missing secrets)
+      fs.writeFileSync(
+        tmpEnv,
+        'NODE_ENV=production\rAPP_URL=https://bridge-paye.com\rBRIDGE_PAY_ENV=LIVE\r',
+        'utf8',
+      );
+      process.env.BRIDGE_ENV_FILE = tmpEnv;
+      // Also simulate PM2 stale prefix-only noise that previously blocked .env loading
+      process.env.BRIDGE_PAY_API_KEY = 'Bearer ';
+      process.env.BRIDGE_PAY_WEBHOOK_SECRET = '""';
+
+      const bootDiag = loadProjectEnv({ force: true });
+      assert.equal(bootDiag.envFileFound, true);
+      assert.equal(bootDiag.envFileReadable, true);
+      assert.equal(bootDiag.parseError, false);
+      assert.equal(getEnvFileVarPresence('BRIDGE_PAY_ENV'), 'PRESENT');
+      assert.equal(getProcessEnvVarPresence('BRIDGE_PAY_API_KEY'), 'MISSING');
+      assert.equal(getProcessEnvVarPresence('BRIDGE_PAY_WEBHOOK_SECRET'), 'MISSING');
+
+      const beforeCfg = getPaymentConfig().bridgePay;
+      assert.equal(beforeCfg.env, 'LIVE');
+      assert.equal(beforeCfg.isLiveReady, false);
+      assert.ok(beforeCfg.liveReadinessIssues.includes('API_KEY_MISSING'));
+      assert.ok(beforeCfg.liveReadinessIssues.includes('WEBHOOK_SECRET_MISSING'));
+
+      // Phase B: Run configure-vps-secrets.mjs writer with fake placeholder credentials (chmod 600)
+      const writeRes = upsertEnvSecretsFile(tmpEnv, {
+        BRIDGE_PAY_API_KEY: 'sk_live_fake_repro_placeholder_only',
+        BRIDGE_PAY_WEBHOOK_SECRET: 'whsec_fake_repro_placeholder_only',
+      });
+      assert.equal(writeRes.verification.status.BRIDGE_PAY_API_KEY, 'PRESENT');
+      assert.equal(writeRes.verification.status.BRIDGE_PAY_WEBHOOK_SECRET, 'PRESENT');
+      assert.equal(fs.statSync(tmpEnv).mode & 0o777, 0o600);
+
+      // Phase C: Server checks disk via syncProjectEnvIfChanged(true) (exact /api/providers/status path)
+      const reloaded = syncProjectEnvIfChanged(true);
+      assert.equal(reloaded, true);
+      assert.equal(getEnvFileVarPresence('BRIDGE_PAY_API_KEY'), 'PRESENT');
+      assert.equal(getEnvFileVarPresence('BRIDGE_PAY_WEBHOOK_SECRET'), 'PRESENT');
+      assert.equal(getProcessEnvVarPresence('BRIDGE_PAY_API_KEY'), 'PRESENT');
+      assert.equal(getProcessEnvVarPresence('BRIDGE_PAY_WEBHOOK_SECRET'), 'PRESENT');
+
+      const afterCfg = getPaymentConfig().bridgePay;
+      assert.equal(afterCfg.env, 'LIVE');
+      assert.equal(afterCfg.apiKeyMode, 'live');
+      assert.equal(afterCfg.isWebhookSecretConfigured, true);
+      assert.equal(afterCfg.isLiveReady, true);
+      assert.equal(afterCfg.liveReadinessIssues.length, 0);
+    } finally {
+      for (const k of keysToRestore) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+      loadProjectEnv({ force: true });
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 
   console.log(`\nALL ${passed} TESTS PASSED`);

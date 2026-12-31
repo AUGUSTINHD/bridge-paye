@@ -154,7 +154,7 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
 });
 
 apiRouter.get('/providers/status', (req: Request, res: Response) => {
-  syncProjectEnvIfChanged();
+  syncProjectEnvIfChanged(true);
   const cfg = getPaymentConfig();
   const envDiag = getEnvLoadDiagnostics();
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
@@ -182,6 +182,11 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
       envFileFound: envDiag.envFileFound,
       envFileReadable: envDiag.envFileReadable,
       envFilePermissionError: envDiag.envFilePermissionError,
+      processUidMatchesEnvOwner: envDiag.processUidMatchesEnvOwner,
+      envFileMtimeIso: envDiag.envFileMtimeIso,
+      serverStartedAt: envDiag.serverStartedAt,
+      runningUnderPm2: envDiag.runningUnderPm2,
+      bridgeEnvFileConfigured: envDiag.bridgeEnvFileConfigured,
       loadedFilesCount: envDiag.loadedFilesCount,
       loadedFileNames: envDiag.loadedFileNames,
       cwdMatchesProjectRoot: envDiag.cwdMatchesProjectRoot,
