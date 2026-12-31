@@ -174,7 +174,26 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
     isOtpSecretConfigured: cfg.isOtpSecretConfigured,
     envDiagnostics: {
       envFileFound: envDiag.envFileFound,
+      loadedFilesCount: envDiag.loadedFilesCount,
       parseError: envDiag.parseError,
+      unparsedLinesDetected: envDiag.unparsedLinesDetected,
+      duplicateEmptyOverwritePrevented: envDiag.duplicateEmptyOverwritePrevented,
+      variables: {
+        NODE_ENV: cfg.isProd ? 'PRESENT' : process.env.NODE_ENV ? 'PRESENT' : 'MISSING',
+        APP_URL: cfg.isAppUrlConfigured ? 'PRESENT' : 'MISSING',
+        BRIDGE_PAY_ENV: cfg.bridgePay.envPresence.BRIDGE_PAY_ENV === 'MISSING' ? 'MISSING' : 'PRESENT',
+        BRIDGE_PAY_API_KEY: cfg.bridgePay.envPresence.BRIDGE_PAY_API_KEY === 'MISSING' ? 'MISSING' : 'PRESENT',
+        BRIDGE_PAY_WEBHOOK_SECRET:
+          cfg.bridgePay.envPresence.BRIDGE_PAY_WEBHOOK_SECRET === 'MISSING' ? 'MISSING' : 'PRESENT',
+        BRIDGE_PAY_API_URL: cfg.bridgePay.envPresence.BRIDGE_PAY_API_URL === 'MISSING' ? 'MISSING' : 'PRESENT',
+        OTP_SECRET: cfg.isOtpSecretConfigured ? 'PRESENT' : 'MISSING',
+      },
+      sources: {
+        BRIDGE_PAY_ENV: cfg.bridgePay.envPresence.BRIDGE_PAY_ENV,
+        BRIDGE_PAY_API_KEY: cfg.bridgePay.envPresence.BRIDGE_PAY_API_KEY,
+        BRIDGE_PAY_WEBHOOK_SECRET: cfg.bridgePay.envPresence.BRIDGE_PAY_WEBHOOK_SECRET,
+      },
+      aliasFallbackActive: cfg.bridgePay.envPresence.aliasFallbackActive,
     },
     bridgePay: {
       env: cfg.bridgePay.env,

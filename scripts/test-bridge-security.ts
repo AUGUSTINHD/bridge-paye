@@ -268,13 +268,21 @@ async function main() {
     assert.equal(telegramDirectoryStore.getLinkByUid(uid), null);
   });
 
-  // 9. Centralized .env loader recovers empty PM2 vars, strips UTF-8 BOM, and preserves non-empty external env vars
-  await test('loadProjectEnv fills empty PM2 env vars from .env while preserving non-empty external vars', () => {
+  // 9. Centralized .env loader recovers empty PM2 vars, strips UTF-8 BOM, prevents empty-duplicate overwrite, and detects unclosed quotes
+  await test('loadProjectEnv handles PM2 empty vars, BOM, invisible spaces, empty duplicates, and unclosed quotes', () => {
     const tmpFile = path.join(os.tmpdir(), `bridge-env-test-${Date.now()}.env`);
+    const tmpUnclosed = path.join(os.tmpdir(), `bridge-env-unclosed-${Date.now()}.env`);
     try {
       fs.writeFileSync(
         tmpFile,
-        '\uFEFFBRIDGE_PAY_ENV=TEST\nBRIDGE_PAY_API_KEY=sk_live_unit_placeholder\nBRIDGE_PAY_WEBHOOK_SECRET=whsec_unit_placeholder\n',
+        [
+          '\uFEFFBRIDGE_PAY_ENV=TEST',
+          'BRIDGE_PAY_API_KEY\u00A0=sk_live_unit_placeholder',
+          'BRIDGE_PAY_WEBHOOK_SECRET=whsec_unit_placeholder',
+          '# Duplicate empty line below (like leftover .env.example template) must NOT wipe earlier value',
+          'BRIDGE_PAY_API_KEY=',
+          '',
+        ].join('\n'),
         'utf8',
       );
       const mockEnv: NodeJS.ProcessEnv = {
@@ -284,12 +292,90 @@ async function main() {
       const diag = loadProjectEnv({ envFilePath: tmpFile, targetEnv: mockEnv, force: true });
       assert.equal(diag.envFileFound, true);
       assert.equal(diag.parseError, false);
+      assert.equal(diag.unparsedLinesDetected, false);
+      assert.equal(diag.duplicateEmptyOverwritePrevented, true);
       assert.equal(diag.filledEmptyKeysCount, 1);
       assert.equal(mockEnv.BRIDGE_PAY_ENV, 'LIVE');
       assert.equal(mockEnv.BRIDGE_PAY_API_KEY, 'sk_live_unit_placeholder');
       assert.equal(mockEnv.BRIDGE_PAY_WEBHOOK_SECRET, 'whsec_unit_placeholder');
+
+      // Unclosed quote spanning to a later closing quote swallows variables in between and must set unparsedLinesDetected = true
+      fs.writeFileSync(
+        tmpUnclosed,
+        [
+          'FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----',
+          'BRIDGE_PAY_API_KEY=sk_live_swallowed',
+          'BRIDGE_PAY_WEBHOOK_SECRET=whsec_swallowed"',
+        ].join('\n'),
+        'utf8',
+      );
+      const mockEnv2: NodeJS.ProcessEnv = {};
+      const diagUnclosed = loadProjectEnv({ envFilePath: tmpUnclosed, targetEnv: mockEnv2, force: true });
+      assert.equal(diagUnclosed.unparsedLinesDetected, true);
     } finally {
       if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+      if (fs.existsSync(tmpUnclosed)) fs.unlinkSync(tmpUnclosed);
+    }
+  });
+
+  // 10. Alias precedence, curly quote sanitization, and TEST vs LIVE mode detection
+  await test('payment config honors primary > alias precedence, curly quotes, and TEST/LIVE modes', () => {
+    const keys = [
+      'BRIDGE_PAY_ENV',
+      'BRIDGE_PAY_API_KEY',
+      'BRIDGE_PAY_SECRET_KEY',
+      'BRIDGE_PAY_WEBHOOK_SECRET',
+      'BRIDGE_PAY_API_URL',
+      'SASPAY_ENV',
+      'SASPAY_API_KEY',
+      'SASPAY_SECRET_KEY',
+      'SASPAY_WEBHOOK_SECRET',
+      'SASPAY_API_URL',
+    ] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keys) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    try {
+      // Alias fallback works when primary vars are absent (including iOS curly quotes)
+      process.env.SASPAY_ENV = 'LIVE';
+      process.env.SASPAY_API_KEY = '“sk_live_alias_test_value”';
+      process.env.SASPAY_WEBHOOK_SECRET = 'whsec_alias_secret';
+      const aliasCfg = getPaymentConfig().bridgePay;
+      assert.equal(aliasCfg.env, 'LIVE');
+      assert.equal(aliasCfg.apiKeyMode, 'live');
+      assert.equal(aliasCfg.isLiveReady, true);
+      assert.equal(aliasCfg.envPresence.aliasFallbackActive.apiKey, true);
+      assert.equal(aliasCfg.envPresence.aliasFallbackActive.webhookSecret, true);
+
+      // Primary BRIDGE_PAY_* strictly overrides aliases
+      process.env.BRIDGE_PAY_ENV = 'TEST';
+      process.env.BRIDGE_PAY_API_KEY = 'sk_test_primary_key';
+      process.env.BRIDGE_PAY_WEBHOOK_SECRET = 'whsec_primary_secret';
+      const testCfg = getPaymentConfig().bridgePay;
+      assert.equal(testCfg.env, 'TEST');
+      assert.equal(testCfg.apiKeyMode, 'test');
+      assert.equal(testCfg.isConfigured, true);
+      assert.equal(testCfg.isLiveReady, false);
+      assert.equal(testCfg.envPresence.aliasFallbackActive.apiKey, false);
+      assert.equal(testCfg.envPresence.aliasFallbackActive.webhookSecret, false);
+      assert.ok(testCfg.liveReadinessIssues.includes('ENV_NOT_LIVE'));
+
+      // Missing credentials strictly report MISSING and liveReady: false
+      for (const k of keys) delete process.env[k];
+      process.env.BRIDGE_PAY_ENV = 'LIVE';
+      const missingCfg = getPaymentConfig().bridgePay;
+      assert.equal(missingCfg.isLiveReady, false);
+      assert.equal(missingCfg.envPresence.BRIDGE_PAY_API_KEY, 'MISSING');
+      assert.equal(missingCfg.envPresence.BRIDGE_PAY_WEBHOOK_SECRET, 'MISSING');
+      assert.ok(missingCfg.liveReadinessIssues.includes('API_KEY_MISSING'));
+      assert.ok(missingCfg.liveReadinessIssues.includes('WEBHOOK_SECRET_MISSING'));
+    } finally {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
     }
   });
 

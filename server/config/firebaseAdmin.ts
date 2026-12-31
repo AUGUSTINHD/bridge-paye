@@ -34,10 +34,12 @@ export interface FirebaseAdminStatus {
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function cleanEnv(value: string | undefined): string {
-  const trimmed = (value || '').trim();
+  const trimmed = (value || '').replace(/[\u200B-\u200D\uFEFF]/g, '').trim();
   if (
     (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
-    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+    (trimmed.startsWith("'") && trimmed.endsWith("'")) ||
+    (trimmed.startsWith('“') && trimmed.endsWith('”')) ||
+    (trimmed.startsWith('‘') && trimmed.endsWith('’'))
   ) {
     return trimmed.slice(1, -1).trim();
   }

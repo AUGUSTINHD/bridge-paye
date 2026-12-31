@@ -1,4 +1,4 @@
-import './loadEnv.ts';
+import { getEnvVarSource, type EnvValueSource } from './loadEnv.ts';
 import crypto from 'node:crypto';
 import { validateProxyUrl } from '../services/payments/proxyFetch.ts';
 
@@ -49,6 +49,19 @@ export interface BridgePayConfig {
   isLiveReady: boolean;
   /** Non-sensitive diagnostic codes explaining why isLiveReady is false (never contains secret values). */
   liveReadinessIssues: string[];
+  /** Non-sensitive presence/source status for core payment env vars (never contains secret values). */
+  envPresence: {
+    BRIDGE_PAY_ENV: EnvValueSource;
+    BRIDGE_PAY_API_KEY: EnvValueSource;
+    BRIDGE_PAY_WEBHOOK_SECRET: EnvValueSource;
+    BRIDGE_PAY_API_URL: EnvValueSource;
+    aliasFallbackActive: {
+      env: boolean;
+      apiKey: boolean;
+      webhookSecret: boolean;
+      apiUrl: boolean;
+    };
+  };
   missingParams: string[];
   supportedCurrency: 'XAF';
   supportedChannels: Array<'MTN_MOMO' | 'ORANGE_MONEY' | 'BANK_CARD'>;
@@ -81,7 +94,11 @@ export interface PaymentConfig {
 }
 
 function cleanEnvString(value: string | undefined): string {
-  return (value || '').trim().replace(/^["']+|["']+$/g, '').trim();
+  return (value || '')
+    .replace(/[\u200B-\u200D\uFEFF]/g, '')
+    .trim()
+    .replace(/^["'“”‘’]+|["'“”‘’]+$/g, '')
+    .trim();
 }
 
 function cleanKeyValue(value: string | undefined): string {
@@ -150,15 +167,50 @@ function detectUrlModeMismatch(env: BridgePayEnvMode, rawApiUrl: string): boolea
   }
 }
 
+function resolveWithAliases(
+  primaryKey: string,
+  aliasKeys: string[],
+  cleaner: (val: string | undefined) => string = cleanEnvString,
+): { value: string; matchedKey: string | null; usedAlias: boolean; source: EnvValueSource } {
+  const primaryVal = cleaner(process.env[primaryKey]);
+  if (primaryVal) {
+    return {
+      value: primaryVal,
+      matchedKey: primaryKey,
+      usedAlias: false,
+      source: getEnvVarSource(primaryKey),
+    };
+  }
+  for (const aliasKey of aliasKeys) {
+    const aliasVal = cleaner(process.env[aliasKey]);
+    if (aliasVal) {
+      return {
+        value: aliasVal,
+        matchedKey: aliasKey,
+        usedAlias: true,
+        source: getEnvVarSource(aliasKey),
+      };
+    }
+  }
+  return {
+    value: '',
+    matchedKey: null,
+    usedAlias: false,
+    source: 'MISSING',
+  };
+}
+
 function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
-  const apiKey =
-    cleanKeyValue(process.env.BRIDGE_PAY_API_KEY) ||
-    cleanKeyValue(process.env.SASPAY_API_KEY) ||
-    cleanKeyValue(process.env.SASPAY_SECRET_KEY);
+  const apiKeyRes = resolveWithAliases(
+    'BRIDGE_PAY_API_KEY',
+    ['BRIDGE_PAY_SECRET_KEY', 'SASPAY_API_KEY', 'SASPAY_SECRET_KEY'],
+    cleanKeyValue,
+  );
+  const apiKey = apiKeyRes.value;
   const apiKeyMode = detectKeyMode(apiKey, 'sk_');
-  const rawEnv = (
-    cleanEnvString(process.env.BRIDGE_PAY_ENV) || cleanEnvString(process.env.SASPAY_ENV)
-  ).toUpperCase();
+
+  const envRes = resolveWithAliases('BRIDGE_PAY_ENV', ['SASPAY_ENV']);
+  const rawEnv = envRes.value.toUpperCase();
   const env: BridgePayEnvMode =
     rawEnv === 'LIVE' || rawEnv === 'PRODUCTION' || rawEnv === 'PROD'
       ? 'LIVE'
@@ -175,15 +227,13 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
       ? 'https://api.saspay.me/api/v1'
       : 'https://sandbox-api.saspay.me/api/v1';
 
-  const rawApiUrl =
-    cleanEnvString(process.env.BRIDGE_PAY_API_URL) ||
-    cleanEnvString(process.env.SASPAY_API_URL) ||
-    defaultBaseUrl;
+  const apiUrlRes = resolveWithAliases('BRIDGE_PAY_API_URL', ['SASPAY_API_URL']);
+  const rawApiUrl = apiUrlRes.value || defaultBaseUrl;
   const urlCheck = validateExternalPaymentUrl(rawApiUrl, isProd || rawApiUrl.startsWith('https://'));
   const urlModeMismatch = urlCheck.valid ? detectUrlModeMismatch(env, rawApiUrl) : false;
-  const webhookSecret =
-    cleanEnvString(process.env.BRIDGE_PAY_WEBHOOK_SECRET) ||
-    cleanEnvString(process.env.SASPAY_WEBHOOK_SECRET);
+
+  const webhookRes = resolveWithAliases('BRIDGE_PAY_WEBHOOK_SECRET', ['SASPAY_WEBHOOK_SECRET']);
+  const webhookSecret = webhookRes.value;
 
   const keyModeMismatch =
     (env === 'TEST' && apiKeyMode === 'live') || (env === 'LIVE' && apiKeyMode === 'test');
@@ -253,6 +303,18 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
     isProxyConfigured,
     isLiveReady,
     liveReadinessIssues,
+    envPresence: {
+      BRIDGE_PAY_ENV: envRes.source,
+      BRIDGE_PAY_API_KEY: apiKeyRes.source,
+      BRIDGE_PAY_WEBHOOK_SECRET: webhookRes.source,
+      BRIDGE_PAY_API_URL: apiUrlRes.source,
+      aliasFallbackActive: {
+        env: envRes.usedAlias,
+        apiKey: apiKeyRes.usedAlias,
+        webhookSecret: webhookRes.usedAlias,
+        apiUrl: apiUrlRes.usedAlias,
+      },
+    },
     missingParams,
     supportedCurrency: 'XAF',
     supportedChannels: ['MTN_MOMO', 'ORANGE_MONEY', 'BANK_CARD'],
