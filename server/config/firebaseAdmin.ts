@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './loadEnv.ts';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -15,6 +15,9 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
 
 export type FirebaseAdminCredentialMode =
+  | 'ENV_VARIABLES'
+  | 'ENV_BASE64'
+  | 'ENV_JSON'
   | 'SERVICE_ACCOUNT_FILE'
   | 'CLOUD_ADC'
   | 'UNCONFIGURED';
@@ -28,8 +31,36 @@ export interface FirebaseAdminStatus {
   reason?: string;
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 function cleanEnv(value: string | undefined): string {
-  return (value || '').trim().replace(/^["']+|["']+$/g, '').trim();
+  const trimmed = (value || '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+function normalizePrivateKey(raw: string): string {
+  const unwrapped = cleanEnv(raw);
+  return unwrapped
+    .replace(/\\r\\n/g, '\n')
+    .replace(/\\n/g, '\n')
+    .replace(/\r\n/g, '\n')
+    .trim();
+}
+
+function isValidPrivateKey(key: string): boolean {
+  const hasPemHeader =
+    key.includes('-----BEGIN PRIVATE KEY-----') ||
+    key.includes('-----BEGIN RSA PRIVATE KEY-----');
+  const hasPemFooter =
+    key.includes('-----END PRIVATE KEY-----') ||
+    key.includes('-----END RSA PRIVATE KEY-----');
+  return hasPemHeader && hasPemFooter;
 }
 
 function isGoogleCloudManagedRuntime(): boolean {
@@ -48,6 +79,123 @@ interface ServiceAccountLoadResult {
   serviceAccount?: ServiceAccount & { project_id?: string; client_email?: string; private_key?: string };
   projectId?: string;
   reason?: string;
+}
+
+function validateServiceAccountObject(
+  parsed: Record<string, unknown>,
+  sourceLabel: string,
+): ServiceAccountLoadResult {
+  const accountType = typeof parsed.type === 'string' ? parsed.type.trim() : '';
+  const projectId = typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '';
+  const clientEmail = typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '';
+  const privateKey = typeof parsed.private_key === 'string' ? normalizePrivateKey(parsed.private_key) : '';
+
+  if (
+    accountType !== 'service_account' ||
+    !projectId ||
+    !EMAIL_RE.test(clientEmail) ||
+    !isValidPrivateKey(privateKey)
+  ) {
+    return {
+      ok: false,
+      reason: `${sourceLabel} ne contient pas un compte de service Firebase valide (type, project_id, client_email et private_key PEM requis).`,
+    };
+  }
+
+  return {
+    ok: true,
+    projectId,
+    serviceAccount: {
+      projectId,
+      clientEmail,
+      privateKey,
+      project_id: projectId,
+      client_email: clientEmail,
+      private_key: privateKey,
+    },
+  };
+}
+
+function loadServiceAccountFromBase64(rawBase64: string): ServiceAccountLoadResult {
+  const compact = cleanEnv(rawBase64).replace(/\s+/g, '');
+  let decoded: string;
+  try {
+    decoded = Buffer.from(compact, 'base64').toString('utf8');
+  } catch {
+    return {
+      ok: false,
+      reason: 'FIREBASE_SERVICE_ACCOUNT_BASE64 n’est pas une chaîne Base64 valide.',
+    };
+  }
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(decoded) as Record<string, unknown>;
+  } catch {
+    return {
+      ok: false,
+      reason: 'FIREBASE_SERVICE_ACCOUNT_BASE64 ne contient pas un JSON de compte de service valide après décodage.',
+    };
+  }
+  return validateServiceAccountObject(parsed, 'FIREBASE_SERVICE_ACCOUNT_BASE64');
+}
+
+function loadServiceAccountFromRawJson(rawJson: string): ServiceAccountLoadResult {
+  const cleaned = cleanEnv(rawJson);
+  let parsed: Record<string, unknown>;
+  try {
+    parsed = JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    return {
+      ok: false,
+      reason: 'FIREBASE_SERVICE_ACCOUNT_JSON n’est pas un JSON valide.',
+    };
+  }
+  return validateServiceAccountObject(parsed, 'FIREBASE_SERVICE_ACCOUNT_JSON');
+}
+
+function loadServiceAccountFromEnvVars(
+  projectId: string,
+  rawClientEmail: string,
+  rawPrivateKey: string,
+): ServiceAccountLoadResult {
+  const clientEmail = cleanEnv(rawClientEmail);
+  const privateKey = normalizePrivateKey(rawPrivateKey);
+
+  if (!clientEmail || !privateKey) {
+    return {
+      ok: false,
+      reason:
+        'Configuration incomplète : FIREBASE_CLIENT_EMAIL et FIREBASE_PRIVATE_KEY doivent toutes deux être définies dans .env.',
+    };
+  }
+
+  if (!EMAIL_RE.test(clientEmail)) {
+    return {
+      ok: false,
+      reason: 'FIREBASE_CLIENT_EMAIL n’est pas une adresse de compte de service valide.',
+    };
+  }
+
+  if (!isValidPrivateKey(privateKey)) {
+    return {
+      ok: false,
+      reason:
+        'FIREBASE_PRIVATE_KEY est invalide : la clé doit inclure -----BEGIN PRIVATE KEY----- et -----END PRIVATE KEY----- (avec \\n pour les retours à la ligne).',
+    };
+  }
+
+  return {
+    ok: true,
+    projectId,
+    serviceAccount: {
+      projectId,
+      clientEmail,
+      privateKey,
+      project_id: projectId,
+      client_email: clientEmail,
+      private_key: privateKey,
+    },
+  };
 }
 
 function loadServiceAccountFromPath(rawPath: string): ServiceAccountLoadResult {
@@ -85,36 +233,7 @@ function loadServiceAccountFromPath(rawPath: string): ServiceAccountLoadResult {
     };
   }
 
-  const projectId = typeof parsed.project_id === 'string' ? parsed.project_id.trim() : '';
-  const clientEmail = typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '';
-  const privateKey = typeof parsed.private_key === 'string' ? parsed.private_key : '';
-  const accountType = typeof parsed.type === 'string' ? parsed.type.trim() : '';
-
-  if (
-    accountType !== 'service_account' ||
-    !projectId ||
-    !clientEmail ||
-    !privateKey.includes('BEGIN PRIVATE KEY')
-  ) {
-    return {
-      ok: false,
-      reason:
-        'Le fichier GOOGLE_APPLICATION_CREDENTIALS ne contient pas une clé de compte de service Firebase valide (type, project_id, client_email, private_key requis).',
-    };
-  }
-
-  return {
-    ok: true,
-    projectId,
-    serviceAccount: {
-      projectId,
-      clientEmail,
-      privateKey,
-      project_id: projectId,
-      client_email: clientEmail,
-      private_key: privateKey,
-    },
-  };
+  return validateServiceAccountObject(parsed, 'Le fichier GOOGLE_APPLICATION_CREDENTIALS');
 }
 
 const configuredProjectId = cleanEnv(process.env.FIREBASE_PROJECT_ID) || firebaseConfig.projectId;
@@ -129,46 +248,89 @@ const status: FirebaseAdminStatus = {
   databaseId: configuredDatabaseId,
 };
 
+function initWithValidatedAccount(
+  mode: Exclude<FirebaseAdminCredentialMode, 'CLOUD_ADC' | 'UNCONFIGURED'>,
+  loaded: ServiceAccountLoadResult,
+  sourceDescription: string,
+): App {
+  if (loaded.ok && loaded.serviceAccount) {
+    if (loaded.projectId && loaded.projectId !== configuredProjectId) {
+      console.warn(
+        `[Firebase Admin] Attention : le compte de service appartient au projet "${loaded.projectId}" mais le projet configuré est "${configuredProjectId}".`,
+      );
+    }
+    status.mode = mode;
+    status.credentialsReady = true;
+    status.projectId = configuredProjectId;
+    status.reason = undefined;
+    console.info(
+      `[Firebase Admin] Initialisé via ${sourceDescription} pour le projet "${configuredProjectId}" (base: ${configuredDatabaseId}).`,
+    );
+    return initializeApp({
+      credential: cert(loaded.serviceAccount),
+      projectId: configuredProjectId,
+    });
+  }
+
+  status.mode = 'UNCONFIGURED';
+  status.credentialsReady = false;
+  status.reason = loaded.reason;
+  console.warn(`[Firebase Admin] ${loaded.reason}`);
+  console.warn(
+    '[Firebase Admin] Démarrage en mode dégradé : la vérification des jetons Auth reste active, mais Firestore côté serveur attend des identifiants Firebase Admin valides.',
+  );
+  return initializeApp({
+    projectId: configuredProjectId,
+  });
+}
+
 function createAdminApp(): App {
   if (getApps().length > 0) {
     return getApp();
   }
 
-  const rawCredPath = cleanEnv(process.env.GOOGLE_APPLICATION_CREDENTIALS);
-
-  if (rawCredPath) {
-    const loaded = loadServiceAccountFromPath(rawCredPath);
-    if (loaded.ok && loaded.serviceAccount) {
-      if (loaded.projectId && loaded.projectId !== configuredProjectId) {
-        console.warn(
-          `[Firebase Admin] Attention : le compte de service appartient au projet "${loaded.projectId}" mais le projet configuré est "${configuredProjectId}".`,
-        );
-      }
-      status.mode = 'SERVICE_ACCOUNT_FILE';
-      status.credentialsReady = true;
-      status.projectId = configuredProjectId;
-      status.reason = undefined;
-      console.info(
-        `[Firebase Admin] Initialisé via compte de service (GOOGLE_APPLICATION_CREDENTIALS) pour le projet "${configuredProjectId}" (base: ${configuredDatabaseId}).`,
-      );
-      return initializeApp({
-        credential: cert(loaded.serviceAccount),
-        projectId: configuredProjectId,
-      });
-    }
-
-    status.mode = 'UNCONFIGURED';
-    status.credentialsReady = false;
-    status.reason = loaded.reason;
-    console.warn(`[Firebase Admin] ${loaded.reason}`);
-    console.warn(
-      '[Firebase Admin] Démarrage en mode dégradé : la vérification des jetons Auth reste active, mais les lectures/écritures Firestore serveur nécessitent un fichier GOOGLE_APPLICATION_CREDENTIALS valide.',
+  // 1. Variable d’environnement Base64 en 1 ligne (idéale pour VPS Hostinger / copier-coller depuis mobile)
+  const rawBase64 = cleanEnv(process.env.FIREBASE_SERVICE_ACCOUNT_BASE64);
+  if (rawBase64) {
+    return initWithValidatedAccount(
+      'ENV_BASE64',
+      loadServiceAccountFromBase64(rawBase64),
+      'variables d’environnement (FIREBASE_SERVICE_ACCOUNT_BASE64)',
     );
-    return initializeApp({
-      projectId: configuredProjectId,
-    });
   }
 
+  // 2. Variables d’environnement séparées standard (FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY)
+  const rawClientEmail = cleanEnv(process.env.FIREBASE_CLIENT_EMAIL);
+  const rawPrivateKey = process.env.FIREBASE_PRIVATE_KEY || '';
+  if (rawClientEmail || rawPrivateKey.trim()) {
+    return initWithValidatedAccount(
+      'ENV_VARIABLES',
+      loadServiceAccountFromEnvVars(configuredProjectId, rawClientEmail, rawPrivateKey),
+      'variables d’environnement (FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY)',
+    );
+  }
+
+  // 3. Variable d’environnement JSON brut (FIREBASE_SERVICE_ACCOUNT_JSON)
+  const rawJson = cleanEnv(process.env.FIREBASE_SERVICE_ACCOUNT_JSON);
+  if (rawJson) {
+    return initWithValidatedAccount(
+      'ENV_JSON',
+      loadServiceAccountFromRawJson(rawJson),
+      'variables d’environnement (FIREBASE_SERVICE_ACCOUNT_JSON)',
+    );
+  }
+
+  // 4. Chemin vers fichier JSON (GOOGLE_APPLICATION_CREDENTIALS)
+  const rawCredPath = cleanEnv(process.env.GOOGLE_APPLICATION_CREDENTIALS);
+  if (rawCredPath) {
+    return initWithValidatedAccount(
+      'SERVICE_ACCOUNT_FILE',
+      loadServiceAccountFromPath(rawCredPath),
+      'fichier de compte de service (GOOGLE_APPLICATION_CREDENTIALS)',
+    );
+  }
+
+  // 5. Environnement Google Cloud managé (Cloud Run, Cloud Functions, App Engine)
   if (isGoogleCloudManagedRuntime()) {
     status.mode = 'CLOUD_ADC';
     status.credentialsReady = true;
@@ -182,14 +344,14 @@ function createAdminApp(): App {
     });
   }
 
-  // Standalone Linux VPS / local environment without GOOGLE_APPLICATION_CREDENTIALS
+  // 6. VPS Linux autonome sans identifiants configurés : démarrage propre sans erreur NO_ADC_FOUND
   status.mode = 'UNCONFIGURED';
   status.credentialsReady = false;
   status.reason =
-    'Variable GOOGLE_APPLICATION_CREDENTIALS non définie sur ce serveur Linux. Définissez GOOGLE_APPLICATION_CREDENTIALS=/chemin/vers/firebase-adminsdk.json dans .env pour activer Firestore côté serveur.';
+    'Identifiants Firebase Admin non configurés sur ce serveur Linux. Définissez FIREBASE_CLIENT_EMAIL et FIREBASE_PRIVATE_KEY (ou FIREBASE_SERVICE_ACCOUNT_BASE64) dans .env pour activer Firestore côté serveur.';
   console.warn(`[Firebase Admin] ${status.reason}`);
   console.warn(
-    '[Firebase Admin] Express démarre sans erreur bloquante : vérifiez votre clé de compte de service Firebase avant d’utiliser les paiements serveur.',
+    '[Firebase Admin] Express démarre sans erreur bloquante : configurez vos variables Firebase Admin dans .env avant d’utiliser les paiements serveur.',
   );
   return initializeApp({
     projectId: configuredProjectId,
@@ -241,7 +403,7 @@ export async function verifyFirebaseAdminConnection(): Promise<{
       mode: status.mode,
       projectId: status.projectId,
       databaseId: status.databaseId,
-      error: status.reason || 'GOOGLE_APPLICATION_CREDENTIALS non configuré.',
+      error: status.reason || 'Identifiants Firebase Admin non configurés.',
     };
   }
 
@@ -267,10 +429,12 @@ export async function verifyFirebaseAdminConnection(): Promise<{
     const rawMsg = err instanceof Error ? err.message : 'Erreur inconnue Firestore Admin';
     status.firestoreVerified = false;
     status.reason = rawMsg.includes('Could not load the default credentials')
-      ? 'Identifiants Firebase Admin introuvables (NO_ADC_FOUND). Configurez GOOGLE_APPLICATION_CREDENTIALS.'
+      ? 'Identifiants Firebase Admin introuvables (NO_ADC_FOUND). Configurez FIREBASE_CLIENT_EMAIL et FIREBASE_PRIVATE_KEY dans .env.'
       : rawMsg.includes('PERMISSION_DENIED')
         ? 'Accès Firestore refusé (PERMISSION_DENIED). Vérifiez le rôle IAM roles/datastore.user du compte de service.'
-        : 'Impossible de joindre Firestore côté serveur.';
+        : rawMsg.includes('invalid_grant') || rawMsg.includes('Invalid JWT') || rawMsg.includes('DECODER routines')
+          ? 'Clé privée Firebase Admin rejetée par Google. Vérifiez FIREBASE_CLIENT_EMAIL et FIREBASE_PRIVATE_KEY (ou FIREBASE_SERVICE_ACCOUNT_BASE64).'
+          : 'Impossible de joindre Firestore côté serveur.';
     console.warn(`[Firebase Admin] Vérification Firestore échouée (${status.mode}): ${status.reason}`);
     return {
       ok: false,

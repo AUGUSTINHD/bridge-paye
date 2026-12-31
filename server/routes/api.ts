@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
+import { getEnvLoadDiagnostics } from '../config/loadEnv.ts';
 import { getPaymentConfig } from '../config/payment.ts';
 import {
   adminDb,
@@ -149,6 +150,7 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
 
 apiRouter.get('/providers/status', (req: Request, res: Response) => {
   const cfg = getPaymentConfig();
+  const envDiag = getEnvLoadDiagnostics();
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
   const baseOrigin = cfg.isAppUrlConfigured
@@ -164,20 +166,27 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
     isProd: cfg.isProd,
     isAppUrlConfigured: cfg.isAppUrlConfigured,
     keyModeMismatch: cfg.bridgePay.keyModeMismatch,
+    urlModeMismatch: cfg.bridgePay.urlModeMismatch,
     isPaymentUrlValid: cfg.bridgePay.apiUrlValid,
     paymentUrlIssue: cfg.bridgePay.apiUrlIssue,
     isLiveConfigured: cfg.bridgePay.isLiveReady,
     isWebhookSecretConfigured: cfg.bridgePay.isWebhookSecretConfigured,
     isOtpSecretConfigured: cfg.isOtpSecretConfigured,
+    envDiagnostics: {
+      envFileFound: envDiag.envFileFound,
+      parseError: envDiag.parseError,
+    },
     bridgePay: {
       env: cfg.bridgePay.env,
       configured: cfg.bridgePay.isConfigured,
       liveReady: cfg.bridgePay.isLiveReady,
       apiKeyMode: cfg.bridgePay.apiKeyMode,
       keyModeMismatch: cfg.bridgePay.keyModeMismatch,
+      urlModeMismatch: cfg.bridgePay.urlModeMismatch,
       webhookSecretConfigured: cfg.bridgePay.isWebhookSecretConfigured,
       proxyConfigured: cfg.bridgePay.isProxyConfigured,
       missingParams: cfg.bridgePay.missingParams,
+      liveReadinessIssues: cfg.bridgePay.liveReadinessIssues,
       supportedCurrency: cfg.bridgePay.supportedCurrency,
       supportedChannels: cfg.bridgePay.supportedChannels,
       webhookUrlHint: `${baseOrigin}/webhooks/bridgepay`,

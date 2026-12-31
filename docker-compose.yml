@@ -13,6 +13,6 @@ services:
       - "127.0.0.1:3000:3000"
     volumes:
       - ./bridge-data:/app/.data
-      # Placez votre clé JSON dans ./secrets/firebase-adminsdk.json sur le VPS
-      # et définissez GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-adminsdk.json dans .env
+      # Optionnel : utile uniquement si vous utilisez GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-adminsdk.json
+      # Si vous utilisez FIREBASE_CLIENT_EMAIL + FIREBASE_PRIVATE_KEY (ou FIREBASE_SERVICE_ACCOUNT_BASE64) dans .env, aucun fichier n’est nécessaire.
       - ./secrets:/app/secrets:ro

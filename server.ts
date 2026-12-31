@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './server/config/loadEnv.ts';
 import dns from 'node:dns';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'node:path';

@@ -1,3 +1,4 @@
+import './loadEnv.ts';
 import crypto from 'node:crypto';
 import { validateProxyUrl } from '../services/payments/proxyFetch.ts';
 
@@ -38,6 +39,7 @@ export interface BridgePayConfig {
   webhookSecret: string;
   apiKeyMode: GatewayKeyMode;
   keyModeMismatch: boolean;
+  urlModeMismatch: boolean;
   isConfigured: boolean;
   isWebhookSecretConfigured: boolean;
   /** Optional server-only static IP proxy URL (never exposed to clients or logs). */
@@ -45,6 +47,8 @@ export interface BridgePayConfig {
   isProxyConfigured: boolean;
   /** Strictly true ONLY when real LIVE credentials, HTTPS endpoint, no mismatch, and webhook secret are all configured. */
   isLiveReady: boolean;
+  /** Non-sensitive diagnostic codes explaining why isLiveReady is false (never contains secret values). */
+  liveReadinessIssues: string[];
   missingParams: string[];
   supportedCurrency: 'XAF';
   supportedChannels: Array<'MTN_MOMO' | 'ORANGE_MONEY' | 'BANK_CARD'>;
@@ -82,15 +86,16 @@ function cleanEnvString(value: string | undefined): string {
 
 function cleanKeyValue(value: string | undefined): string {
   return cleanEnvString(value)
-    .replace(/^(X-Public-Key|X-Secret-Key|Authorization|Bearer)\s*[:=]\s*/i, '')
+    .replace(/^(X-Public-Key|X-Secret-Key|X-API-Key|Api-Key|Authorization|Bearer)\s*[:=]\s*/i, '')
     .replace(/^Bearer\s+/i, '')
     .trim();
 }
 
 function detectKeyMode(key: string, expectedPrefix: 'pk_' | 'sk_'): GatewayKeyMode {
   if (!key) return 'missing';
-  if (key.startsWith(`${expectedPrefix}live_`)) return 'live';
-  if (key.startsWith(`${expectedPrefix}test_`)) return 'test';
+  const lower = key.toLowerCase();
+  if (lower.startsWith(`${expectedPrefix}live_`)) return 'live';
+  if (lower.startsWith(`${expectedPrefix}test_`)) return 'test';
   return 'other';
 }
 
@@ -134,10 +139,26 @@ export function validateExternalPaymentUrl(
   return { valid: true, reason: null };
 }
 
+function detectUrlModeMismatch(env: BridgePayEnvMode, rawApiUrl: string): boolean {
+  try {
+    const host = new URL(rawApiUrl).hostname.toLowerCase();
+    if (env === 'LIVE' && host.includes('sandbox')) return true;
+    if (env === 'TEST' && host === 'api.saspay.me') return true;
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
-  const apiKey = cleanKeyValue(process.env.BRIDGE_PAY_API_KEY);
+  const apiKey =
+    cleanKeyValue(process.env.BRIDGE_PAY_API_KEY) ||
+    cleanKeyValue(process.env.SASPAY_API_KEY) ||
+    cleanKeyValue(process.env.SASPAY_SECRET_KEY);
   const apiKeyMode = detectKeyMode(apiKey, 'sk_');
-  const rawEnv = cleanEnvString(process.env.BRIDGE_PAY_ENV).toUpperCase();
+  const rawEnv = (
+    cleanEnvString(process.env.BRIDGE_PAY_ENV) || cleanEnvString(process.env.SASPAY_ENV)
+  ).toUpperCase();
   const env: BridgePayEnvMode =
     rawEnv === 'LIVE' || rawEnv === 'PRODUCTION' || rawEnv === 'PROD'
       ? 'LIVE'
@@ -154,9 +175,15 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
       ? 'https://api.saspay.me/api/v1'
       : 'https://sandbox-api.saspay.me/api/v1';
 
-  const rawApiUrl = cleanEnvString(process.env.BRIDGE_PAY_API_URL) || defaultBaseUrl;
+  const rawApiUrl =
+    cleanEnvString(process.env.BRIDGE_PAY_API_URL) ||
+    cleanEnvString(process.env.SASPAY_API_URL) ||
+    defaultBaseUrl;
   const urlCheck = validateExternalPaymentUrl(rawApiUrl, isProd || rawApiUrl.startsWith('https://'));
-  const webhookSecret = cleanEnvString(process.env.BRIDGE_PAY_WEBHOOK_SECRET);
+  const urlModeMismatch = urlCheck.valid ? detectUrlModeMismatch(env, rawApiUrl) : false;
+  const webhookSecret =
+    cleanEnvString(process.env.BRIDGE_PAY_WEBHOOK_SECRET) ||
+    cleanEnvString(process.env.SASPAY_WEBHOOK_SECRET);
 
   const keyModeMismatch =
     (env === 'TEST' && apiKeyMode === 'live') || (env === 'LIVE' && apiKeyMode === 'test');
@@ -176,11 +203,36 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
 
   const isConfigured = urlCheck.valid && !keyModeMismatch && Boolean(apiKey);
   const isWebhookSecretConfigured = Boolean(webhookSecret);
+
+  const liveReadinessIssues: string[] = [];
+  if (env !== 'LIVE') {
+    liveReadinessIssues.push('ENV_NOT_LIVE');
+  }
+  if (!apiKey) {
+    liveReadinessIssues.push('API_KEY_MISSING');
+  } else if (keyModeMismatch) {
+    liveReadinessIssues.push('KEY_MODE_MISMATCH');
+  } else if (env === 'LIVE' && apiKeyMode !== 'live') {
+    liveReadinessIssues.push('API_KEY_PREFIX_UNRECOGNIZED');
+  }
+  if (!isWebhookSecretConfigured) {
+    liveReadinessIssues.push('WEBHOOK_SECRET_MISSING');
+  }
+  if (!urlCheck.valid) {
+    liveReadinessIssues.push(urlCheck.reason === 'HTTPS_REQUIRED' ? 'HTTPS_REQUIRED' : 'INVALID_API_URL');
+  } else if (!rawApiUrl.startsWith('https://')) {
+    liveReadinessIssues.push('HTTPS_REQUIRED');
+  }
+  if (urlModeMismatch) {
+    liveReadinessIssues.push(env === 'LIVE' ? 'SANDBOX_URL_IN_LIVE' : 'LIVE_URL_IN_TEST');
+  }
+
   const isLiveReady =
     env === 'LIVE' &&
     isConfigured &&
     urlCheck.valid &&
     rawApiUrl.startsWith('https://') &&
+    !urlModeMismatch &&
     apiKeyMode === 'live' &&
     !keyModeMismatch &&
     isWebhookSecretConfigured;
@@ -194,11 +246,13 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
     webhookSecret,
     apiKeyMode,
     keyModeMismatch,
+    urlModeMismatch,
     isConfigured,
     isWebhookSecretConfigured,
     proxyUrl,
     isProxyConfigured,
     isLiveReady,
+    liveReadinessIssues,
     missingParams,
     supportedCurrency: 'XAF',
     supportedChannels: ['MTN_MOMO', 'ORANGE_MONEY', 'BANK_CARD'],
@@ -209,7 +263,8 @@ export function getPaymentConfig(): PaymentConfig {
   const isProd = process.env.NODE_ENV === 'production';
   const rawAppUrl = cleanEnvString(process.env.APP_URL);
   const appUrl = rawAppUrl || 'http://localhost:3000';
-  const rawOtpSecret = cleanEnvString(process.env.OTP_SECRET);
+  const rawOtpSecret =
+    cleanEnvString(process.env.OTP_SECRET) || cleanEnvString(process.env.OTP_HMAC_SECRET);
   const isAppUrlConfigured = Boolean(rawAppUrl && rawAppUrl.startsWith('https://'));
   const isOtpSecretConfigured = Boolean(rawOtpSecret);
 

@@ -2,10 +2,12 @@ module.exports = {
   apps: [
     {
       name: 'bridge',
+      cwd: __dirname,
       script: 'npx',
       args: 'tsx server.ts',
       instances: 1,
       exec_mode: 'fork',
+      watch: false,
       autorestart: true,
       max_memory_restart: '512M',
       env: {

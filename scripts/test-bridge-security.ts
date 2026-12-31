@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { loadProjectEnv } from '../server/config/loadEnv.ts';
 import { getPaymentConfig } from '../server/config/payment.ts';
 import {
   ProviderGatewayError,
@@ -59,11 +63,24 @@ async function main() {
     assert.ok(/BRIDGE/i.test(leaked), `Missing BRIDGE branding: ${leaked}`);
   });
 
-  // 3. Strict isLiveReady gate
-  await test('isLiveReady is false when keys, webhook secret, or key mode mismatch', () => {
-    const prevEnv = process.env.BRIDGE_PAY_ENV;
-    const prevKey = process.env.BRIDGE_PAY_API_KEY;
-    const prevSec = process.env.BRIDGE_PAY_WEBHOOK_SECRET;
+  // 3. Strict isLiveReady gate & URL/mode coherence
+  await test('isLiveReady enforces live key prefix, webhook secret, and LIVE/TEST URL coherence', () => {
+    const keysToRestore = [
+      'BRIDGE_PAY_ENV',
+      'BRIDGE_PAY_API_KEY',
+      'BRIDGE_PAY_WEBHOOK_SECRET',
+      'BRIDGE_PAY_API_URL',
+      'SASPAY_ENV',
+      'SASPAY_API_KEY',
+      'SASPAY_SECRET_KEY',
+      'SASPAY_WEBHOOK_SECRET',
+      'SASPAY_API_URL',
+    ] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keysToRestore) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
     try {
       process.env.BRIDGE_PAY_ENV = 'LIVE';
       process.env.BRIDGE_PAY_API_KEY = 'sk_test_123456';
@@ -71,23 +88,34 @@ async function main() {
       const cfgMismatch = getPaymentConfig();
       assert.equal(cfgMismatch.bridgePay.keyModeMismatch, true);
       assert.equal(cfgMismatch.bridgePay.isLiveReady, false);
+      assert.ok(cfgMismatch.bridgePay.liveReadinessIssues.includes('KEY_MODE_MISMATCH'));
 
       process.env.BRIDGE_PAY_API_KEY = 'sk_live_123456';
       delete process.env.BRIDGE_PAY_WEBHOOK_SECRET;
       const cfgNoWebhook = getPaymentConfig();
       assert.equal(cfgNoWebhook.bridgePay.isLiveReady, false);
+      assert.ok(cfgNoWebhook.bridgePay.liveReadinessIssues.includes('WEBHOOK_SECRET_MISSING'));
 
       process.env.BRIDGE_PAY_WEBHOOK_SECRET = 'whsec_valid_secret';
+      process.env.BRIDGE_PAY_API_URL = 'https://sandbox-api.saspay.me/api/v1';
+      const cfgSandboxUrlInLive = getPaymentConfig();
+      assert.equal(cfgSandboxUrlInLive.bridgePay.urlModeMismatch, true);
+      assert.equal(cfgSandboxUrlInLive.bridgePay.isLiveReady, false);
+      assert.ok(cfgSandboxUrlInLive.bridgePay.liveReadinessIssues.includes('SANDBOX_URL_IN_LIVE'));
+
+      delete process.env.BRIDGE_PAY_API_URL;
+      process.env.BRIDGE_PAY_API_KEY = 'SK_LIVE_UPPER_CASE_CHECK';
       const cfgReady = getPaymentConfig();
+      assert.equal(cfgReady.bridgePay.apiKeyMode, 'live');
+      assert.equal(cfgReady.bridgePay.urlModeMismatch, false);
       assert.equal(cfgReady.bridgePay.isLiveReady, true);
+      assert.equal(cfgReady.bridgePay.liveReadinessIssues.length, 0);
       assert.equal(cfgReady.bridgePay.env, 'LIVE');
     } finally {
-      if (prevEnv === undefined) delete process.env.BRIDGE_PAY_ENV;
-      else process.env.BRIDGE_PAY_ENV = prevEnv;
-      if (prevKey === undefined) delete process.env.BRIDGE_PAY_API_KEY;
-      else process.env.BRIDGE_PAY_API_KEY = prevKey;
-      if (prevSec === undefined) delete process.env.BRIDGE_PAY_WEBHOOK_SECRET;
-      else process.env.BRIDGE_PAY_WEBHOOK_SECRET = prevSec;
+      for (const k of keysToRestore) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
     }
   });
 
@@ -238,6 +266,31 @@ async function main() {
     // Explicit unlink removes it cleanly
     assert.equal(await telegramDirectoryStore.unlinkByUidAsync(uid), true);
     assert.equal(telegramDirectoryStore.getLinkByUid(uid), null);
+  });
+
+  // 9. Centralized .env loader recovers empty PM2 vars, strips UTF-8 BOM, and preserves non-empty external env vars
+  await test('loadProjectEnv fills empty PM2 env vars from .env while preserving non-empty external vars', () => {
+    const tmpFile = path.join(os.tmpdir(), `bridge-env-test-${Date.now()}.env`);
+    try {
+      fs.writeFileSync(
+        tmpFile,
+        '\uFEFFBRIDGE_PAY_ENV=TEST\nBRIDGE_PAY_API_KEY=sk_live_unit_placeholder\nBRIDGE_PAY_WEBHOOK_SECRET=whsec_unit_placeholder\n',
+        'utf8',
+      );
+      const mockEnv: NodeJS.ProcessEnv = {
+        BRIDGE_PAY_ENV: 'LIVE', // external runtime value must be preserved
+        BRIDGE_PAY_API_KEY: '', // empty cached PM2 value must be filled from .env
+      };
+      const diag = loadProjectEnv({ envFilePath: tmpFile, targetEnv: mockEnv, force: true });
+      assert.equal(diag.envFileFound, true);
+      assert.equal(diag.parseError, false);
+      assert.equal(diag.filledEmptyKeysCount, 1);
+      assert.equal(mockEnv.BRIDGE_PAY_ENV, 'LIVE');
+      assert.equal(mockEnv.BRIDGE_PAY_API_KEY, 'sk_live_unit_placeholder');
+      assert.equal(mockEnv.BRIDGE_PAY_WEBHOOK_SECRET, 'whsec_unit_placeholder');
+    } finally {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    }
   });
 
   console.log(`\nALL ${passed} TESTS PASSED`);

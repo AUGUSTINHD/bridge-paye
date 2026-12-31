@@ -72,36 +72,34 @@ BRIDGE_PAY_ENV=LIVE
 BRIDGE_PAY_API_KEY=votre_cle_live
 BRIDGE_PAY_WEBHOOK_SECRET=votre_secret_webhook
 
-# Chemin vers votre clé de compte de service Firebase Admin (ne jamais publier sur GitHub)
-GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-adminsdk.json
+# Firebase Admin SDK via variables d’environnement (aucun fichier JSON à transférer)
+FIREBASE_PROJECT_ID=dynamic-sweep-mwpgt
+FIREBASE_CLIENT_EMAIL=firebase-adminsdk-xxxxx@dynamic-sweep-mwpgt.iam.gserviceaccount.com
+FIREBASE_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\nVOTRE_CLE_PRIVEE_ICI\n-----END PRIVATE KEY-----\n"
 ```
 
 *(Optionnel : remplissez aussi `TELEGRAM_*` et `RESEND_API_KEY` / `SMTP_*`.)*
 
-### Clé Firebase Admin (pour corriger `NO_ADC_FOUND` et activer Firestore côté serveur)
-1. Dans **Firebase Console → Paramètres du projet → Comptes de service** (*Service accounts*), cliquez sur **Générer une nouvelle clé privée** (*Generate new private key*).
-   *(Note : si le bouton est désactivé parce que votre projet est encore sur le niveau Starter Tier AI Studio, effectuez d’abord la mise à niveau dans Google Cloud Console : `https://console.cloud.google.com/welcome`.)*
-2. Vérifiez que ce compte de service possède bien le rôle IAM **`roles/datastore.user`** dans Google Cloud IAM (pour lire/écrire Firestore).
-3. Enregistrez la clé JSON sur le VPS dans `/opt/bridge/secrets/firebase-adminsdk.json` :
-   - **Avec Docker** (le conteneur tourne sous l’utilisateur `node`, UID `1000`) :
-     ```bash
-     mkdir -p /opt/bridge/secrets
-     chmod 700 /opt/bridge/secrets
-     chown 1000:1000 /opt/bridge/secrets/firebase-adminsdk.json
-     chmod 400 /opt/bridge/secrets/firebase-adminsdk.json
-     ```
-     Et dans `.env` : `GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-adminsdk.json`
-   - **Avec PM2 (sans Docker)** :
-     ```bash
-     chmod 600 /opt/bridge/secrets/firebase-adminsdk.json
-     ```
-     Et dans `.env` : `GOOGLE_APPLICATION_CREDENTIALS=/opt/bridge/secrets/firebase-adminsdk.json`
+### Clé Firebase Admin sans fichier JSON (recommandé sur VPS Hostinger)
+1. Dans **Firebase Console → Paramètres du projet → Comptes de service**, cliquez sur **Générer une nouvelle clé privée** (télécharge un fichier `.json` contenant `project_id`, `client_email` et `private_key`).
+   *(Si le bouton est désactivé sur l’offre de départ, activez l’accès complet au projet dans Google Cloud Console : `https://console.cloud.google.com/welcome` et attribuez le rôle IAM `roles/datastore.user` au compte de service.)*
+2. Ouvrez ce JSON et copiez uniquement :
+   - `project_id` → dans `FIREBASE_PROJECT_ID`
+   - `client_email` → dans `FIREBASE_CLIENT_EMAIL`
+   - `private_key` (en conservant les `\n` entre guillemets `"..."`) → dans `FIREBASE_PRIVATE_KEY`
+   *(Alternative encore plus simple en 1 ligne : encodez le fichier JSON en Base64 et collez le résultat dans `FIREBASE_SERVICE_ACCOUNT_BASE64=...`.)*
+3. Restreignez les droits du fichier `.env` sur le VPS :
+   ```bash
+   chmod 600 /opt/bridge/.env
+   ```
 4. Dans **Firebase Console → Authentication → Settings → Authorized domains**, ajoutez `bridge-paye.com` et `www.bridge-paye.com`.
 5. Vérifiez que la connexion réelle est active :
    ```bash
    curl -s http://127.0.0.1:3000/api/health
    ```
-   Vérifiez que `"mode":"SERVICE_ACCOUNT_FILE"`, `"credentialsReady":true` et `"firestoreVerified":true` apparaissent.
+   Vérifiez que `"mode":"ENV_VARIABLES"` (ou `"ENV_BASE64"`), `"credentialsReady":true` et `"firestoreVerified":true` apparaissent.
+
+*(Si vous préférez tout de même un fichier JSON sur le VPS, placez-le dans `/opt/bridge/secrets/firebase-adminsdk.json` avec `chmod 400` et définissez `GOOGLE_APPLICATION_CREDENTIALS=/app/secrets/firebase-adminsdk.json` dans `.env`.)*
 
 ---
 
