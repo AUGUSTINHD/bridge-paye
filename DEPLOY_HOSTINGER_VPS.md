@@ -66,7 +66,7 @@ Renseignez au minimum :
 ```env
 NODE_ENV=production
 APP_URL=https://bridge-paye.com
-CORS_ALLOWED_ORIGINS=https://bridge-paye.com
+CORS_ALLOWED_ORIGINS=https://bridge-paye.com,https://www.bridge-paye.com
 
 BRIDGE_PAY_ENV=LIVE
 BRIDGE_PAY_API_KEY=votre_cle_live

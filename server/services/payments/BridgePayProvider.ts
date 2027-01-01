@@ -15,11 +15,58 @@ import { paymentHttpRequest } from './proxyFetch.ts';
 
 const WEBHOOK_TOLERANCE_SECONDS = 300;
 
-function scrubPotentialSecrets(text: string): string {
+export function scrubSecretsForLog(text: string): string {
+  if (!text) return '';
   return text
     .replace(/\b(?:sk|pk)_(?:live|test)_[A-Za-z0-9_\-]{6,}/gi, '[REDACTED_KEY]')
     .replace(/\bwhsec_[A-Za-z0-9_\-]{6,}/gi, '[REDACTED_SECRET]')
-    .replace(/\bBearer\s+[A-Za-z0-9._\-]{8,}/gi, 'Bearer [REDACTED]');
+    .replace(/\bBearer\s+[A-Za-z0-9._\-+/=]{8,}/gi, 'Bearer [REDACTED]')
+    .replace(/\bBasic\s+[A-Za-z0-9._\-+/=]{8,}/gi, 'Basic [REDACTED]')
+    .replace(/(https?:\/\/)([^:@/\s]+):([^@/\s]+)@/gi, '$1[REDACTED_PROXY_AUTH]@')
+    .replace(
+      /("(?:api[_-]?key|secret[_-]?key|webhook[_-]?secret|authorization|password|client_secret|access_token|private_key)"\s*:\s*")([^"]*)(")/gi,
+      '$1[REDACTED]$3',
+    );
+}
+
+function scrubPotentialSecrets(text: string): string {
+  return scrubSecretsForLog(text);
+}
+
+function getSafeHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host;
+  } catch {
+    return 'invalid_url';
+  }
+}
+
+function logSasPayFailure(params: {
+  action: string;
+  endpoint: string;
+  status: number;
+  bp: BridgePayConfig;
+  ref?: string;
+  rawText: string;
+  extra?: Record<string, unknown>;
+}): void {
+  const extracted = extractSafeErrorMessage(params.rawText);
+  const scrubbedRaw = scrubSecretsForLog(params.rawText).slice(0, 1500);
+  console.error(
+    `[SasPay ERROR] ${params.action}`,
+    JSON.stringify({
+      endpoint: params.endpoint,
+      apiHost: getSafeHost(params.bp.apiUrl),
+      httpStatus: params.status,
+      env: params.bp.env,
+      keyMode: params.bp.apiKeyMode,
+      proxyConfigured: params.bp.isProxyConfigured,
+      ref: params.ref || null,
+      extractedError: extracted || null,
+      rawResponse: scrubbedRaw || '(empty body)',
+      ...(params.extra ? { context: params.extra } : {}),
+    }),
+  );
 }
 
 export function extractSafeErrorMessage(rawText: string): string {
@@ -448,8 +495,32 @@ export class BridgePayProvider implements PaymentProviderInterface {
         bp.proxyUrl || undefined,
       );
     } catch (err) {
-      const name = err instanceof Error ? err.name : '';
-      console.error(`[BRIDGE PAY] Network error on ${endpointLabel}:`, name || 'fetch_failed');
+      const errObj = err instanceof Error ? err : null;
+      const name = errObj?.name || 'Error';
+      const causeObj = errObj && 'cause' in errObj ? (errObj as Error & { cause?: unknown }).cause : undefined;
+      const errCode =
+        (errObj as NodeJS.ErrnoException | null)?.code ||
+        (causeObj && typeof causeObj === 'object' && 'code' in causeObj ? String((causeObj as { code?: unknown }).code) : undefined);
+      const causeMessage =
+        causeObj instanceof Error
+          ? scrubSecretsForLog(causeObj.message)
+          : typeof causeObj === 'string'
+            ? scrubSecretsForLog(causeObj)
+            : undefined;
+      console.error(
+        '[SasPay NETWORK ERROR]',
+        JSON.stringify({
+          endpoint: endpointLabel,
+          apiHost: getSafeHost(url),
+          env: bp.env,
+          keyMode: bp.apiKeyMode,
+          proxyConfigured: bp.isProxyConfigured,
+          errorName: name,
+          errorCode: errCode || null,
+          errorMessage: scrubSecretsForLog(errObj?.message || String(err)).slice(0, 400),
+          cause: causeMessage ? causeMessage.slice(0, 300) : null,
+        }),
+      );
       if (name === 'TimeoutError' || name === 'AbortError') {
         throw new ProviderGatewayError(
           'Le délai de traitement BRIDGE a expiré. Veuillez vérifier le statut de votre opération avant de réessayer.',
@@ -540,11 +611,12 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
       const detail = extractSafeErrorMessage(res.rawText);
       const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'rejected') : 'rejected';
-      console.warn('[BRIDGE PAY] Auth check rejected:', {
+      logSasPayFailure({
+        action: 'testAuthentication',
+        endpoint: '/checkout-sessions/',
         status: res.status,
-        env: bp.env,
-        apiKeyMode: bp.apiKeyMode,
-        detail: safeDetail,
+        bp,
+        rawText: res.rawText,
       });
       return {
         ...buildMeta(bp),
@@ -571,7 +643,21 @@ export class BridgePayProvider implements PaymentProviderInterface {
     const cfg = getPaymentConfig();
     const bp = this.assertConfigReady(cfg.bridgePay);
 
-    const cleanAppUrl = cfg.appUrl.replace(/\/+$/, '');
+    let returnBase = cfg.isAppUrlConfigured ? cfg.appUrl : '';
+    if (!returnBase && payload.callbackUrl) {
+      try {
+        const parsedCb = new URL(payload.callbackUrl);
+        if (parsedCb.protocol === 'https:' || (!cfg.isProd && parsedCb.protocol === 'http:')) {
+          returnBase = parsedCb.origin;
+        }
+      } catch {
+        // Ignore invalid callbackUrl
+      }
+    }
+    if (!returnBase) {
+      returnBase = cfg.isProd ? 'https://bridge-paye.com' : cfg.appUrl;
+    }
+    const cleanAppUrl = returnBase.replace(/\/+$/, '');
     const refEncoded = encodeURIComponent(payload.reference);
     const returnUrl = `${cleanAppUrl}/app/deposit?bridgepay_ref=${refEncoded}&status=return`;
 
@@ -626,10 +712,21 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
     if (!res.ok) {
       const detail = extractSafeErrorMessage(res.rawText);
-      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'upstream_error') : 'upstream_error';
-      console.warn(
-        `[BRIDGE PAY] Payment initiation rejected (${res.status}) env=${bp.env} keyMode=${bp.apiKeyMode} ref=${payload.reference}: ${safeDetail}`,
-      );
+      logSasPayFailure({
+        action: 'initiatePayment',
+        endpoint: '/payments/softpay/',
+        status: res.status,
+        bp,
+        ref: payload.reference,
+        rawText: res.rawText,
+        extra: {
+          amount: amountFormatted,
+          currency: body.currency,
+          country,
+          network,
+          returnUrl: network === 'card' ? returnUrl : null,
+        },
+      });
       if (res.status === 401 || res.status === 403) {
         throw new ProviderGatewayError(
           'BRIDGE ne peut pas initialiser ce paiement pour le moment. Contactez le support si le problème persiste.',
@@ -730,9 +827,14 @@ export class BridgePayProvider implements PaymentProviderInterface {
     }
 
     if (!res.ok) {
-      const detail = extractSafeErrorMessage(res.rawText);
-      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'verify_failed') : 'verify_failed';
-      console.warn('[BRIDGE PAY] Verification failed:', { status: res.status, ref: providerReference, detail: safeDetail });
+      logSasPayFailure({
+        action: 'verifyTransaction',
+        endpoint: '/payments/:id/verify/',
+        status: res.status,
+        bp,
+        ref: providerReference,
+        rawText: res.rawText,
+      });
       throw new ProviderGatewayError(
         'Vérification de la transaction momentanément indisponible. Réessayez dans quelques secondes.',
         res.status >= 400 && res.status < 500 ? 400 : 502,
@@ -862,11 +964,21 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
     if (!res.ok) {
       const detail = extractSafeErrorMessage(res.rawText);
-      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'upstream_error') : 'upstream_error';
       const lower = `${detail} ${res.rawText}`.toLowerCase();
-      console.warn(
-        `[BRIDGE PAY] Payout initiation rejected (${res.status}) env=${bp.env} keyMode=${bp.apiKeyMode} ref=${payload.reference}: ${safeDetail}`,
-      );
+      logSasPayFailure({
+        action: 'processPayout',
+        endpoint: '/payouts/initialize/',
+        status: res.status,
+        bp,
+        ref: payload.reference,
+        rawText: res.rawText,
+        extra: {
+          amount: amountFormatted,
+          currency,
+          country,
+          network,
+        },
+      });
       if (lower.includes('whitelist') || lower.includes('ip_not_whitelisted') || lower.includes('not whitelisted')) {
         throw new ProviderGatewayError(
           'Les retraits automatiques nécessitent l’autorisation de l’adresse IP fixe du serveur (vérifiez votre IP dans Admin → Passerelles).',
@@ -985,9 +1097,14 @@ export class BridgePayProvider implements PaymentProviderInterface {
     }
 
     if (!res.ok) {
-      const detail = extractSafeErrorMessage(res.rawText);
-      const safeDetail = detail ? sanitizeBridgeErrorMessage(detail, 'verify_failed') : 'verify_failed';
-      console.warn(`[BRIDGE PAY] Payout verification rejected (${res.status}) ref=${providerReference}: ${safeDetail}`);
+      logSasPayFailure({
+        action: 'verifyPayout',
+        endpoint: '/payouts/:id/verify/',
+        status: res.status,
+        bp,
+        ref: providerReference,
+        rawText: res.rawText,
+      });
       throw new ProviderGatewayError(
         'Vérification du retrait momentanément indisponible. Réessayez dans quelques secondes.',
         res.status >= 400 && res.status < 500 ? 400 : 502,

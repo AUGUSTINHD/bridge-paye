@@ -1,4 +1,4 @@
-import './server/config/loadEnv.ts';
+import { syncProjectEnvIfChanged } from './server/config/loadEnv.ts';
 import dns from 'node:dns';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'node:path';
@@ -19,19 +19,26 @@ dns.setDefaultResultOrder('ipv4first');
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-function buildAllowedOrigins(): Set<string> {
+function normalizeHostHeader(rawHost: string | undefined): string {
+  if (!rawHost) return '';
+  const first = rawHost.split(',')[0]?.trim().toLowerCase() || '';
+  return first.replace(/:(443|80)$/, '');
+}
+
+function buildAllowedOrigins(isProd: boolean): Set<string> {
+  syncProjectEnvIfChanged();
   const origins = new Set<string>([
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'https://ais-dev-xgkcui7n4nbyzmzsca5u6x-402655506602.europe-west2.run.app',
-    'https://ais-pre-xgkcui7n4nbyzmzsca5u6x-402655506602.europe-west2.run.app',
     'https://bridge-paye.com',
     'https://www.bridge-paye.com',
   ]);
+  if (!isProd) {
+    origins.add('http://localhost:3000');
+    origins.add('http://127.0.0.1:3000');
+  }
   const appUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
   if (appUrl) {
     try {
-      origins.add(new URL(appUrl).origin);
+      origins.add(new URL(appUrl).origin.toLowerCase());
     } catch {
       // Ignore malformed APP_URL
     }
@@ -41,7 +48,7 @@ function buildAllowedOrigins(): Set<string> {
     const cleaned = item.trim().replace(/\/+$/, '');
     if (!cleaned) continue;
     try {
-      origins.add(new URL(cleaned).origin);
+      origins.add(new URL(cleaned).origin.toLowerCase());
     } catch {
       // Ignore malformed origin
     }
@@ -50,22 +57,25 @@ function buildAllowedOrigins(): Set<string> {
 }
 
 function isOriginAllowed(origin: string, reqHost: string | undefined, allowedOrigins: Set<string>): boolean {
-  if (allowedOrigins.has(origin)) return true;
-  if (!reqHost) return false;
+  let parsed: URL;
   try {
-    const parsed = new URL(origin);
-    if (parsed.host.toLowerCase() === reqHost.toLowerCase()) return true;
+    parsed = new URL(origin);
   } catch {
     return false;
   }
-  return false;
+  const normalizedOrigin = parsed.origin.toLowerCase();
+  if (allowedOrigins.has(normalizedOrigin)) return true;
+
+  const cleanReqHost = normalizeHostHeader(reqHost);
+  if (!cleanReqHost) return false;
+  const parsedHost = parsed.host.toLowerCase().replace(/:(443|80)$/, '');
+  return parsedHost === cleanReqHost;
 }
 
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT || 3000);
   const isProd = process.env.NODE_ENV === 'production';
-  const allowedOrigins = buildAllowedOrigins();
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -109,15 +119,26 @@ async function startServer() {
   app.use('/api', (req: Request, res: Response, next: NextFunction) => {
     const origin = req.headers.origin;
     if (typeof origin === 'string' && origin.trim()) {
+      const cleanOrigin = origin.trim();
       const reqHost = String(req.headers['x-forwarded-host'] || req.headers.host || '');
-      if (isOriginAllowed(origin.trim(), reqHost, allowedOrigins)) {
-        res.setHeader('Access-Control-Allow-Origin', origin.trim());
+      const allowedOrigins = buildAllowedOrigins(isProd);
+      if (isOriginAllowed(cleanOrigin, reqHost, allowedOrigins)) {
+        res.setHeader('Access-Control-Allow-Origin', cleanOrigin);
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
         res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Idempotency-Key');
         res.setHeader('Access-Control-Allow-Credentials', 'true');
         res.setHeader('Access-Control-Max-Age', '600');
       } else {
+        console.warn(
+          '[BRIDGE CORS] Blocked origin on /api:',
+          JSON.stringify({
+            method: req.method,
+            path: req.path,
+            origin: cleanOrigin,
+            reqHost: normalizeHostHeader(reqHost),
+          }),
+        );
         if (req.method === 'OPTIONS') {
           res.status(403).json({ error: 'Origine non autorisée.' });
           return;

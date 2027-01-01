@@ -167,6 +167,34 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
   });
 });
 
+function resolveTrustedReturnOrigin(req: Request): string | undefined {
+  const cfg = getPaymentConfig();
+  if (cfg.isAppUrlConfigured) {
+    return cfg.appUrl.replace(/\/+$/, '');
+  }
+  const trusted = new Set<string>(['https://bridge-paye.com', 'https://www.bridge-paye.com']);
+  for (const item of (process.env.CORS_ALLOWED_ORIGINS || '').split(',')) {
+    const cleaned = item.trim().replace(/\/+$/, '');
+    if (!cleaned) continue;
+    try {
+      const parsed = new URL(cleaned);
+      if (parsed.protocol === 'https:') trusted.add(parsed.origin.toLowerCase());
+    } catch {
+      // Ignore malformed origin
+    }
+  }
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim().toLowerCase();
+  const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim().toLowerCase();
+  const host = rawHost.replace(/:(443|80)$/, '');
+  if (host && (proto === 'https' || (!cfg.isProd && proto === 'http'))) {
+    const candidate = `${proto}://${host}`;
+    if (trusted.has(candidate) || !cfg.isProd) {
+      return candidate;
+    }
+  }
+  return cfg.isProd ? 'https://bridge-paye.com' : undefined;
+}
+
 apiRouter.get('/providers/status', (req: Request, res: Response) => {
   syncProjectEnvIfChanged(true);
   const cfg = getPaymentConfig();
@@ -537,6 +565,8 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
     const safeIdem = cleanIdem.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
     const firestoreTxId = `tx_dep_${safeIdem}`;
 
+    const reqOrigin = resolveTrustedReturnOrigin(req);
+
     const result = await paymentService.initiate(
       'bridgepay',
       {
@@ -549,6 +579,7 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
         customerPhone: typeof customerPhone === 'string' ? customerPhone.trim().slice(0, 32) : undefined,
         customerName: req.user?.name || req.user?.email || 'Client BRIDGE',
         description: String(description || 'Dépôt BRIDGE').slice(0, 200),
+        callbackUrl: reqOrigin,
       },
       req.user?.uid,
       {
@@ -1247,6 +1278,8 @@ apiRouter.post('/payments/guest-checkout', rateLimit(60_000, 15, 'guest_checkout
     const cleanPayerName = payerName.trim().slice(0, 120);
     const cleanPayerEmail = typeof payerEmail === 'string' ? payerEmail.trim().slice(0, 160) : '';
 
+    const reqOrigin = resolveTrustedReturnOrigin(req);
+
     const init = await paymentService.initiate(
       'bridgepay',
       {
@@ -1259,6 +1292,7 @@ apiRouter.post('/payments/guest-checkout', rateLimit(60_000, 15, 'guest_checkout
         customerEmail: cleanPayerEmail || undefined,
         customerPhone: cleanPhone || undefined,
         description: `Lien BRIDGE — ${String(linkData.title || cleanToken).slice(0, 120)}`,
+        callbackUrl: reqOrigin,
       },
       undefined,
       {

@@ -24,7 +24,7 @@ function escapeHtml(input: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function sanitizeHttpUrl(rawUrl: string | undefined, fallback = 'https://bridge.app/app/dashboard'): string {
+function sanitizeHttpUrl(rawUrl: string | undefined, fallback = 'https://bridge-paye.com/app/dashboard'): string {
   const candidate = (rawUrl || '').trim();
   if (!candidate) return fallback;
   try {
