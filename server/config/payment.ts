@@ -261,7 +261,9 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
 
   const apiKeyHasWhitespace = /\s/.test(apiKey);
   const apiKeyHasNonAscii = /[^\x21-\x7E]/.test(apiKey);
-  const apiKeyFormatValid = Boolean(apiKey) && !apiKeyHasWhitespace && !apiKeyHasNonAscii;
+  const apiKeyLooksMasked = apiKey.includes('*') || apiKey.includes('...') || apiKey.includes('…');
+  const apiKeyFormatValid =
+    Boolean(apiKey) && !apiKeyHasWhitespace && !apiKeyHasNonAscii && !apiKeyLooksMasked;
 
   const isConfigured = urlCheck.valid && !keyModeMismatch && Boolean(apiKey) && apiKeyFormatValid;
   const isWebhookSecretConfigured = Boolean(webhookSecret);

@@ -6,6 +6,7 @@
  *   node scripts/configure-vps-secrets.mjs                 # saisie masquée interactive dans .env
  *   node scripts/configure-vps-secrets.mjs --check         # diagnostic lecture seule (.env vs serveur local)
  *   node scripts/configure-vps-secrets.mjs --test-auth     # test lecture seule de l’authentification passerelle (aucune transaction)
+ *   node scripts/configure-vps-secrets.mjs --test-webhook  # test réel POST + signature HMAC-SHA256 sur /webhooks/bridgepay (aucune transaction)
  *
  * Garanties de sécurité :
  * - Saisie masquée (aucun affichage des secrets à l’écran ni dans ~/.bash_history).
@@ -19,6 +20,7 @@
  * - Vérifie immédiatement le fichier écrit avec dotenv et compare avec le serveur local (affiche uniquement PRESENT / MISSING).
  */
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
@@ -430,22 +432,32 @@ async function runReadOnlyAuthProbe(targetEnvPath) {
   const apiKeyMode = apiKey ? detectKeyKind(apiKey) : 'ABSENTE';
   const apiKeyHasWhitespace = /\s/.test(apiKey);
   const apiKeyHasNonAscii = /[^\x21-\x7E]/.test(apiKey);
-  const apiKeyFormatValid = Boolean(apiKey) && !apiKeyHasWhitespace && !apiKeyHasNonAscii;
+  const apiKeyLooksMasked = apiKey.includes('*') || apiKey.includes('...') || apiKey.includes('…');
+  const apiKeyLooksTruncated = Boolean(apiKey) && apiKey.length < 24;
+  const apiKeyFormatValid =
+    Boolean(apiKey) && !apiKeyHasWhitespace && !apiKeyHasNonAscii && !apiKeyLooksMasked;
 
   console.log(`- Mode configuré           : ${env}`);
   console.log(`- Endpoint cible           : ${apiUrl}`);
   console.log(`- BRIDGE_PAY_API_KEY       : ${apiKey ? 'PRESENT' : 'MISSING'}`);
   console.log(`- Type de préfixe          : ${apiKeyMode}`);
+  console.log(`- Longueur clé (sans valeur): ${apiKey.length} caractères`);
   console.log(`- Format valide (ASCII)    : ${apiKeyFormatValid ? 'OUI' : 'NON'}`);
   console.log(`- Espaces internes         : ${apiKeyHasWhitespace ? 'OUI (CORROMPUE)' : 'NON'}`);
   console.log(`- Caractères non-ASCII     : ${apiKeyHasNonAscii ? 'OUI (CORROMPUE)' : 'NON'}`);
+  console.log(`- Clé masquée (* ou ...)   : ${apiKeyLooksMasked ? 'OUI (CLÉ MASQUÉE COPIÉE !)' : 'NON'}`);
+  console.log(`- Clé courte (< 24 car.)   : ${apiKeyLooksTruncated ? 'OUI (PROBABLEMENT TRONQUÉE)' : 'NON'}`);
   console.log(`- Proxy configuré          : ${proxyConfigured ? 'OUI' : 'NON'}`);
 
   if (!apiKey) {
     console.error('\n[DIAGNOSTIC] BRIDGE_PAY_API_KEY est absente dans .env.');
     process.exit(1);
   }
-  if (!apiKeyFormatValid) {
+  if (apiKeyLooksMasked) {
+    console.error(
+      '\n[DIAGNOSTIC] La clé enregistrée dans .env contient des astérisques (*) ou « ... » : vous avez copié un aperçu masqué au lieu de la clé secrète complète.',
+    );
+  } else if (!apiKeyFormatValid) {
     console.error(
       '\n[DIAGNOSTIC] La clé API contient des espaces internes ou caractères invisibles/non-ASCII (souvent dû à un copier-coller mobile/SSH).',
     );
@@ -497,15 +509,159 @@ async function runReadOnlyAuthProbe(targetEnvPath) {
   }
 }
 
+async function runWebhookReceptionProbe(targetEnvPath, args) {
+  console.log('=== Test de réception et validation HMAC-SHA256 du webhook BRIDGE PAY (aucune transaction) ===');
+  console.log(`Fichier analysé : ${targetEnvPath}`);
+
+  let parsed = {};
+  if (fs.existsSync(targetEnvPath)) {
+    try {
+      const raw = normalizeRawEnvForDotenv(fs.readFileSync(targetEnvPath, 'utf8'));
+      parsed = dotenv.parse(raw);
+    } catch (err) {
+      console.error('[ERREUR] Impossible de lire .env :', err instanceof Error ? err.message : 'erreur');
+      process.exit(1);
+    }
+  }
+
+  const webhookSecret = cleanWebhookSecret(
+    parsed.BRIDGE_PAY_WEBHOOK_SECRET ||
+      parsed.SASPAY_WEBHOOK_SECRET ||
+      process.env.BRIDGE_PAY_WEBHOOK_SECRET ||
+      '',
+  );
+  const rawAppUrl = cleanInput(parsed.APP_URL || process.env.APP_URL || '');
+  const useLocal = args.includes('--local');
+  const explicitUrlFlag = args.find((a) => a.startsWith('--url='));
+  const targetBase = explicitUrlFlag
+    ? explicitUrlFlag.slice('--url='.length).replace(/\/+$/, '')
+    : useLocal
+      ? `http://127.0.0.1:${Number(parsed.PORT || 3000)}`
+      : (rawAppUrl || 'https://bridge-paye.com').replace(/\/+$/, '');
+  const webhookUrl = targetBase.endsWith('/webhooks/bridgepay')
+    ? targetBase
+    : `${targetBase}/webhooks/bridgepay`;
+
+  console.log(`- APP_URL (.env)              : ${rawAppUrl || '(MISSING)'}`);
+  if (rawAppUrl && /run\.app|ai\.studio|aistudio\.google\.com/i.test(rawAppUrl)) {
+    console.warn(
+      '[ALERTE] APP_URL dans .env pointe encore vers un ancien domaine Google AI Studio ! Remplacez-le par APP_URL=https://bridge-paye.com.',
+    );
+  }
+  console.log(`- BRIDGE_PAY_WEBHOOK_SECRET   : ${webhookSecret ? 'PRESENT' : 'MISSING'}`);
+  console.log(`- Endpoint webhook testé      : ${webhookUrl}`);
+
+  if (!webhookSecret) {
+    console.error('\n[ERREUR] BRIDGE_PAY_WEBHOOK_SECRET introuvable : impossible de signer la requête de test HMAC.');
+    process.exit(1);
+  }
+
+  // 1) GET health probe
+  const getRes = await fetch(webhookUrl, { method: 'GET', redirect: 'manual' });
+  const getBody = await getRes.text();
+  console.log(`\n1) GET /webhooks/bridgepay    : HTTP ${getRes.status}`);
+  if (getRes.status >= 300 && getRes.status < 400) {
+    console.error(
+      `[ALERTE REDIRECTION] L’URL répond par une redirection HTTP ${getRes.status} vers "${getRes.headers.get('location') || '?'}". Les webhooks POST perdent leur corps en cas de 301/302 !`,
+    );
+    process.exit(2);
+  }
+  if (getRes.status !== 200) {
+    console.error(`[ERREUR] Statut inattendu sur GET : ${getRes.status} (${getBody.slice(0, 160)})`);
+    process.exit(2);
+  }
+
+  // 2) Unsigned POST must return 401
+  const unsignedBody = JSON.stringify({ event: 'webhook.test', data: { id: 'probe_unsigned' } });
+  const unsignedRes = await fetch(webhookUrl, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: { 'Content-Type': 'application/json' },
+    body: unsignedBody,
+  });
+  console.log(`2) POST non signé             : HTTP ${unsignedRes.status} (attendu : 401)`);
+  if (unsignedRes.status !== 401) {
+    console.error('[ERREUR] Un webhook non signé n’a pas été rejeté avec HTTP 401 !');
+    process.exit(2);
+  }
+
+  // 3) Bad HMAC signature POST must return 401
+  const ts = String(Math.floor(Date.now() / 1000));
+  const testPayload = JSON.stringify({
+    event: 'webhook.test',
+    event_id: `wh_probe_${ts}`,
+    data: { id: `probe_${ts}`, status: 'TEST' },
+  });
+  const badSigRes = await fetch(webhookUrl, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Webhook-Event': 'webhook.test',
+      'X-Webhook-Timestamp': ts,
+      'X-Webhook-Signature': '0'.repeat(64),
+    },
+    body: testPayload,
+  });
+  console.log(`3) POST signature falsifiée   : HTTP ${badSigRes.status} (attendu : 401)`);
+  if (badSigRes.status !== 401) {
+    console.error('[ERREUR] Une signature falsifiée n’a pas été rejetée avec HTTP 401 !');
+    process.exit(2);
+  }
+
+  // 4) Valid HMAC-SHA256 signed POST must return 200 + received: true + testEvent: true
+  const validSig = crypto
+    .createHmac('sha256', webhookSecret)
+    .update(`${ts}.${testPayload}`, 'utf8')
+    .digest('hex');
+  const validRes = await fetch(webhookUrl, {
+    method: 'POST',
+    redirect: 'manual',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Webhook-Event': 'webhook.test',
+      'X-Webhook-Timestamp': ts,
+      'X-Webhook-Signature': validSig,
+    },
+    body: testPayload,
+  });
+  const validRaw = await validRes.text();
+  let validJson = null;
+  try {
+    validJson = JSON.parse(validRaw);
+  } catch {
+    validJson = null;
+  }
+  console.log(`4) POST signé HMAC-SHA256     : HTTP ${validRes.status} (attendu : 200)`);
+  if (validRes.status === 200 && validJson && validJson.received === true && validJson.event?.signatureValid === true) {
+    console.log('\n[OK] Endpoint POST /webhooks/bridgepay joignable et validation HMAC-SHA256 confirmée !');
+    console.log(
+      'Note : ce test confirme que VOTRE serveur accepte correctement les webhooks signés. Il reste à confirmer l’envoi réel depuis SasPay (Dashboard → Developers → Webhooks → Test Event).',
+    );
+    process.exit(0);
+  }
+
+  console.error(
+    `[ERREUR] La notification signée n’a pas été validée comme attendu (HTTP ${validRes.status}) : ${validRaw.slice(0, 220)}`,
+  );
+  process.exit(2);
+}
+
 async function runCli() {
   const args = process.argv.slice(2);
   const checkOnly = args.includes('--check');
   const testAuthOnly = args.includes('--test-auth');
+  const testWebhookOnly = args.includes('--test-webhook');
   const explicitPathArg = args.find((a) => !a.startsWith('-'));
   const targetEnvPath = explicitPathArg ? path.resolve(explicitPathArg) : DEFAULT_ENV_PATH;
 
   if (testAuthOnly) {
     await runReadOnlyAuthProbe(targetEnvPath);
+    return;
+  }
+
+  if (testWebhookOnly) {
+    await runWebhookReceptionProbe(targetEnvPath, args);
     return;
   }
 

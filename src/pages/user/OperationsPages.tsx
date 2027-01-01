@@ -586,7 +586,10 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           commissionSource: depositCalc.source,
           currency,
           method,
-          idempotencyKey: `bridgepay_${refStr}`,
+          idempotencyKey:
+            typeof initData.idempotencyKey === 'string' && initData.idempotencyKey
+              ? initData.idempotencyKey
+              : idempotencyKey,
         };
         setPendingCheckout(pending);
         try {

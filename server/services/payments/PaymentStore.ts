@@ -1,5 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PROJECT_ROOT = path.resolve(__dirname, '../../..');
 
 export interface PersistedPaymentState<
   TInitResponse,
@@ -43,7 +48,10 @@ export class PaymentStore {
     this.enabled =
       Boolean(customFilePath) ||
       process.env.NODE_ENV !== 'test';
-    const baseDir = path.resolve(process.cwd(), '.data');
+    const configuredDataDir = (process.env.BRIDGE_DATA_DIR || '').trim();
+    const baseDir = configuredDataDir
+      ? path.resolve(configuredDataDir)
+      : path.resolve(PROJECT_ROOT, '.data');
     this.filePath = customFilePath
       ? path.resolve(customFilePath)
       : path.join(baseDir, 'payment-state.json');

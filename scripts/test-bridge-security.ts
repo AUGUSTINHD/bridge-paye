@@ -1010,6 +1010,159 @@ async function main() {
     }
   });
 
+  // 26. Masked API keys (* or ...) must be rejected by apiKeyFormatValid / isLiveReady
+  await test('payment config rejects masked placeholder API keys (* or ...) so liveReady cannot falsely be true', () => {
+    const keys = ['BRIDGE_PAY_ENV', 'BRIDGE_PAY_API_KEY', 'BRIDGE_PAY_WEBHOOK_SECRET', 'BRIDGE_PAY_API_URL'] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keys) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    try {
+      process.env.BRIDGE_PAY_ENV = 'LIVE';
+      process.env.BRIDGE_PAY_WEBHOOK_SECRET = 'whsec_test_valid_secret';
+      process.env.BRIDGE_PAY_API_KEY = 'sk_live_abcd****efgh';
+      const maskedStar = getPaymentConfig().bridgePay;
+      assert.equal(maskedStar.apiKeyFormatValid, false);
+      assert.equal(maskedStar.isLiveReady, false);
+      assert.ok(maskedStar.liveReadinessIssues.includes('API_KEY_INVALID_CHARS'));
+
+      process.env.BRIDGE_PAY_API_KEY = 'sk_live_abcd...efgh';
+      const maskedDots = getPaymentConfig().bridgePay;
+      assert.equal(maskedDots.apiKeyFormatValid, false);
+      assert.equal(maskedDots.isLiveReady, false);
+    } finally {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+  });
+
+  // 27. Webhook nested reference extraction, VERIFY_FAILED retry safety, and markWebhookUnsettled clearing FAILED payouts
+  await test('PaymentService resolves nested SasPay references, retries VERIFY_FAILED, and clears FAILED on markWebhookUnsettled', async () => {
+    const keys = ['BRIDGE_PAY_ENV', 'BRIDGE_PAY_API_KEY', 'BRIDGE_PAY_WEBHOOK_SECRET', 'BRIDGE_PAY_PROXY_URL'] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keys) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    const secret = 'whsec_unit_nested_ref_secret';
+    const originalFetch = globalThis.fetch;
+    let fetchAttempt = 0;
+    try {
+      process.env.BRIDGE_PAY_ENV = 'TEST';
+      process.env.BRIDGE_PAY_API_KEY = 'sk_test_nested_ref_key_1234567890';
+      process.env.BRIDGE_PAY_WEBHOOK_SECRET = secret;
+
+      const uniqueRef = `po_nested_retry_${Date.now()}`;
+      globalThis.fetch = (async () => {
+        fetchAttempt += 1;
+        if (fetchAttempt === 1) {
+          return new Response(JSON.stringify({ detail: 'Temporary gateway outage' }), {
+            status: 502,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            data: {
+              payout_id: uniqueRef,
+              status: 'FAILED',
+              amount: '1500.00',
+              currency: 'XAF',
+              failure_reason: 'Solde opérateur insuffisant',
+            },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }) as typeof fetch;
+
+      const ts = String(Math.floor(Date.now() / 1000));
+      const payload = {
+        event: 'payout.failed',
+        data: {
+          payout: { id: uniqueRef, reference: 'wdr_nested_001' },
+          status: 'FAILED',
+          amount: '1500.00',
+          currency: 'XAF',
+        },
+      };
+      const rawBody = JSON.stringify(payload);
+      const sig = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');
+      const headers = { 'x-webhook-signature': sig, 'x-webhook-timestamp': ts };
+
+      // Attempt 1: remote verify returns 502 -> VERIFY_FAILED must NOT poison idempotency cache
+      const failedVerify = await paymentService.handleWebhookAsync('bridgepay', rawBody, headers, payload, 'payout');
+      assert.equal(failedVerify.accepted, true);
+      assert.equal(failedVerify.duplicate, false);
+      assert.equal(failedVerify.record.status, 'VERIFY_FAILED');
+
+      // Attempt 2: SasPay retries same event -> must NOT be dropped as duplicate, resolves nested payout.id!
+      const verified = await paymentService.handleWebhookAsync('bridgepay', rawBody, headers, payload, 'payout');
+      assert.equal(verified.accepted, true);
+      assert.equal(verified.duplicate, false);
+      assert.equal(verified.verifiedTransaction?.providerReference, uniqueRef);
+      assert.equal(verified.verifiedTransaction?.status, 'FAILED');
+
+      // Attempt 3: duplicate delivery after verified FAILED must be ignored
+      const dup = await paymentService.handleWebhookAsync('bridgepay', rawBody, headers, payload, 'payout');
+      assert.equal(dup.accepted, true);
+      assert.equal(dup.duplicate, true);
+
+      // Attempt 4: after transient Firestore refund failure, markWebhookUnsettled clears FAILED entry for retry
+      paymentService.markWebhookUnsettled(uniqueRef);
+      const retry = await paymentService.handleWebhookAsync('bridgepay', rawBody, headers, payload, 'payout');
+      assert.equal(retry.accepted, true);
+      assert.equal(retry.duplicate, false);
+      paymentService.markWebhookUnsettled(uniqueRef);
+    } finally {
+      globalThis.fetch = originalFetch;
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+  });
+
+  // 28. Signed SasPay webhook.test event is validated via HMAC-SHA256 and acknowledged without remote verify
+  await test('PaymentService accepts signed webhook.test events without calling remote verify APIs', async () => {
+    const keys = ['BRIDGE_PAY_ENV', 'BRIDGE_PAY_API_KEY', 'BRIDGE_PAY_WEBHOOK_SECRET'] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keys) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    const secret = 'whsec_test_ping_event_secret';
+    try {
+      process.env.BRIDGE_PAY_ENV = 'LIVE';
+      process.env.BRIDGE_PAY_API_KEY = 'sk_live_test_ping_placeholder_123456';
+      process.env.BRIDGE_PAY_WEBHOOK_SECRET = secret;
+
+      const ts = String(Math.floor(Date.now() / 1000));
+      const payload = { event: 'webhook.test', data: { id: 'test_evt_001' } };
+      const rawBody = JSON.stringify(payload);
+      const sig = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');
+
+      const res = await paymentService.handleWebhookAsync(
+        'bridgepay',
+        rawBody,
+        { 'x-webhook-signature': sig, 'x-webhook-timestamp': ts, 'x-webhook-event': 'webhook.test' },
+        payload,
+      );
+      assert.equal(res.accepted, true);
+      assert.equal(res.testEvent, true);
+      assert.equal(res.record.status, 'TEST_EVENT_VERIFIED');
+      assert.equal(res.record.signatureValid, true);
+      assert.equal(res.verifiedTransaction, undefined);
+    } finally {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
+    }
+  });
+
   console.log(`\nALL ${passed} TESTS PASSED`);
 }
 

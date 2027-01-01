@@ -222,11 +222,36 @@ export function inferBridgePayCountry(phone?: string, fallback = 'CM'): string {
     ['243', 'CD'],
     ['233', 'GH'],
     ['234', 'NG'],
+    ['254', 'KE'],
+    ['255', 'TZ'],
+    ['251', 'ET'],
+    ['266', 'LS'],
+    ['256', 'UG'],
+    ['250', 'RW'],
+    ['232', 'SL'],
+    ['265', 'MW'],
+    ['258', 'MZ'],
+    ['260', 'ZM'],
+    ['224', 'GN'],
   ];
   for (const [prefix, iso] of prefixes) {
     if (normalized.startsWith(prefix)) return iso;
   }
   return (fallback || 'CM').toUpperCase().slice(0, 2);
+}
+
+function alignCurrencyWithCountry(requestedCurrency: string, country: string, network: string): string {
+  const cleanCurrency = (requestedCurrency || 'XAF').toUpperCase();
+  if (network === 'card') return cleanCurrency;
+  const cemacCountries = new Set(['CM', 'GA', 'CG', 'TD', 'CF', 'GQ']);
+  const uemoaCountries = new Set(['BJ', 'BF', 'CI', 'ML', 'NE', 'SN', 'TG', 'GW']);
+  if (cemacCountries.has(country) && (cleanCurrency === 'XOF' || cleanCurrency === 'XAF')) {
+    return 'XAF';
+  }
+  if (uemoaCountries.has(country) && (cleanCurrency === 'XAF' || cleanCurrency === 'XOF')) {
+    return 'XOF';
+  }
+  return cleanCurrency;
 }
 
 export function mapBridgePayNetwork(method: string, country: string): string | undefined {
@@ -643,12 +668,30 @@ export class BridgePayProvider implements PaymentProviderInterface {
     const cfg = getPaymentConfig();
     const bp = this.assertConfigReady(cfg.bridgePay);
 
-    let returnBase = cfg.isAppUrlConfigured ? cfg.appUrl : '';
-    if (!returnBase && payload.callbackUrl) {
+    const isStalePreviewHost = (urlStr: string): boolean => {
+      try {
+        const h = new URL(urlStr).hostname.toLowerCase();
+        return h.endsWith('.run.app') || h.endsWith('.ai.studio') || h.endsWith('.aistudio.google.com');
+      } catch {
+        return false;
+      }
+    };
+
+    let returnBase = cfg.isAppUrlConfigured && !(cfg.isProd && isStalePreviewHost(cfg.appUrl)) ? cfg.appUrl : '';
+    let returnPath = '/app/deposit';
+    if (payload.callbackUrl) {
       try {
         const parsedCb = new URL(payload.callbackUrl);
-        if (parsedCb.protocol === 'https:' || (!cfg.isProd && parsedCb.protocol === 'http:')) {
-          returnBase = parsedCb.origin;
+        const cbAllowed =
+          (parsedCb.protocol === 'https:' || (!cfg.isProd && parsedCb.protocol === 'http:')) &&
+          !(cfg.isProd && isStalePreviewHost(parsedCb.origin));
+        if (cbAllowed) {
+          if (!returnBase) {
+            returnBase = parsedCb.origin;
+          }
+          if (parsedCb.pathname && parsedCb.pathname !== '/' && parsedCb.pathname.startsWith('/')) {
+            returnPath = parsedCb.pathname.replace(/\/+$/, '');
+          }
         }
       } catch {
         // Ignore invalid callbackUrl
@@ -659,7 +702,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
     }
     const cleanAppUrl = returnBase.replace(/\/+$/, '');
     const refEncoded = encodeURIComponent(payload.reference);
-    const returnUrl = `${cleanAppUrl}/app/deposit?bridgepay_ref=${refEncoded}&status=return`;
+    const returnUrl = `${cleanAppUrl}${returnPath}?bridgepay_ref=${refEncoded}&status=return`;
 
     const phone = normalizePhone(payload.customerPhone);
     const country = inferBridgePayCountry(phone, 'CM');
@@ -680,10 +723,11 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
     const { firstName, lastName } = splitCustomerName(payload.customerName);
     const amountFormatted = (Math.round(payload.amount * 100) / 100).toFixed(2);
+    const resolvedCurrency = alignCurrencyWithCountry(payload.currency || 'XAF', country, network);
 
     const body: Record<string, unknown> = {
       amount: amountFormatted,
-      currency: (payload.currency || 'XAF').toUpperCase(),
+      currency: resolvedCurrency,
       country,
       network,
       description: payload.description.slice(0, 180),
@@ -712,6 +756,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
 
     if (!res.ok) {
       const detail = extractSafeErrorMessage(res.rawText);
+      const lower = `${detail} ${res.rawText}`.toLowerCase();
       logSasPayFailure({
         action: 'initiatePayment',
         endpoint: '/payments/softpay/',
@@ -721,29 +766,61 @@ export class BridgePayProvider implements PaymentProviderInterface {
         rawText: res.rawText,
         extra: {
           amount: amountFormatted,
-          currency: body.currency,
+          currency: resolvedCurrency,
           country,
           network,
           returnUrl: network === 'card' ? returnUrl : null,
         },
       });
+      if (lower.includes('whitelist') || lower.includes('ip_not_whitelisted') || lower.includes('not whitelisted')) {
+        throw new ProviderGatewayError(
+          'L’adresse IP fixe du serveur doit être autorisée pour cette opération de paiement.',
+          403,
+          res.status,
+          'IP_NOT_ALLOWED',
+        );
+      }
       if (res.status === 401 || res.status === 403) {
         throw new ProviderGatewayError(
-          'BRIDGE ne peut pas initialiser ce paiement pour le moment. Contactez le support si le problème persiste.',
+          'BRIDGE ne peut pas initialiser ce paiement pour le moment (authentification ou permissions passerelle refusées).',
           502,
           res.status,
           'AUTH_ERROR',
         );
       }
       if (res.status === 400 || res.status === 422) {
-        const lower = detail.toLowerCase();
+        const httpOut = res.status === 422 ? 422 : 400;
+        if (lower.includes('currency_country_mismatch') || (lower.includes('currency') && lower.includes('country'))) {
+          throw new ProviderGatewayError(
+            'La devise choisie ne correspond pas au pays du numéro Mobile Money renseigné.',
+            httpOut,
+            res.status,
+            'CURRENCY_COUNTRY_MISMATCH',
+          );
+        }
+        if (lower.includes('unsupported_network') || lower.includes('network') || lower.includes('operator')) {
+          throw new ProviderGatewayError(
+            'Cet opérateur Mobile Money n’est pas disponible pour le pays de ce numéro.',
+            httpOut,
+            res.status,
+            'UNSUPPORTED_NETWORK',
+          );
+        }
+        if (lower.includes('kyc') || lower.includes('not verified') || lower.includes('suspended')) {
+          throw new ProviderGatewayError(
+            'Le compte marchand de paiement nécessite une vérification supplémentaire avant de traiter cette opération.',
+            httpOut,
+            res.status,
+            'MERCHANT_ACCOUNT_RESTRICTED',
+          );
+        }
         const friendly =
           lower.includes('phone') || lower.includes('number') || lower.includes('msisdn')
             ? 'Numéro Mobile Money invalide ou non éligible pour cet opérateur.'
             : lower.includes('amount') || lower.includes('minimum') || lower.includes('limit')
               ? 'Le montant saisi n’est pas accepté pour ce moyen de paiement.'
-              : 'La demande de paiement n’a pas pu être initialisée. Vérifiez le numéro et le montant saisis.';
-        throw new ProviderGatewayError(friendly, 400, res.status, 'VALIDATION_ERROR');
+              : 'La demande de paiement a été refusée par la passerelle (422/400). Vérifiez le numéro, l’opérateur, la devise et le montant.';
+        throw new ProviderGatewayError(friendly, httpOut, res.status, res.status === 422 ? 'UNPROCESSABLE_ENTITY' : 'VALIDATION_ERROR');
       }
       throw new ProviderGatewayError(
         'Le service de paiement BRIDGE rencontre une difficulté temporaire. Veuillez réessayer dans quelques instants.',
@@ -998,7 +1075,7 @@ export class BridgePayProvider implements PaymentProviderInterface {
       if (lower.includes('currency_country_mismatch')) {
         throw new ProviderGatewayError(
           'La devise demandée ne correspond pas au pays du numéro Mobile Money bénéficiaire.',
-          400,
+          res.status === 422 ? 422 : 400,
           res.status,
           'CURRENCY_COUNTRY_MISMATCH',
         );
@@ -1026,7 +1103,12 @@ export class BridgePayProvider implements PaymentProviderInterface {
             : lower.includes('amount') || lower.includes('minimum') || lower.includes('limit')
               ? 'Le montant du retrait n’est pas accepté pour cet opérateur.'
               : 'Le retrait n’a pas pu être initialisé. Vérifiez le numéro bénéficiaire, l’opérateur et le montant.';
-        throw new ProviderGatewayError(friendly, 400, res.status, 'PAYOUT_VALIDATION_ERROR');
+        throw new ProviderGatewayError(
+          friendly,
+          res.status === 422 ? 422 : 400,
+          res.status,
+          'PAYOUT_VALIDATION_ERROR',
+        );
       }
       throw new ProviderGatewayError(
         'Le retrait n’a pas pu être initialisé pour le moment. Veuillez réessayer plus tard.',

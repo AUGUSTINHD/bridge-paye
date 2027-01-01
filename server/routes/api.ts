@@ -167,9 +167,18 @@ apiRouter.get('/health', (_req: Request, res: Response) => {
   });
 });
 
+function isStalePreviewOrigin(origin: string): boolean {
+  try {
+    const h = new URL(origin).hostname.toLowerCase();
+    return h.endsWith('.run.app') || h.endsWith('.ai.studio') || h.endsWith('.aistudio.google.com');
+  } catch {
+    return false;
+  }
+}
+
 function resolveTrustedReturnOrigin(req: Request): string | undefined {
   const cfg = getPaymentConfig();
-  if (cfg.isAppUrlConfigured) {
+  if (cfg.isAppUrlConfigured && !(cfg.isProd && isStalePreviewOrigin(cfg.appUrl))) {
     return cfg.appUrl.replace(/\/+$/, '');
   }
   const trusted = new Set<string>(['https://bridge-paye.com', 'https://www.bridge-paye.com']);
@@ -201,11 +210,16 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
   const envDiag = getEnvLoadDiagnostics();
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const host = String(req.headers['x-forwarded-host'] || req.get('host') || '').split(',')[0].trim();
-  const baseOrigin = cfg.isAppUrlConfigured
-    ? cfg.appUrl.replace(/\/+$/, '')
-    : host
-      ? `${proto}://${host}`
-      : cfg.appUrl.replace(/\/+$/, '');
+  const trustedOrigin = resolveTrustedReturnOrigin(req);
+  const baseOrigin =
+    trustedOrigin ||
+    (cfg.isAppUrlConfigured && !(cfg.isProd && isStalePreviewOrigin(cfg.appUrl))
+      ? cfg.appUrl.replace(/\/+$/, '')
+      : host
+        ? `${proto}://${host}`
+        : cfg.isProd
+          ? 'https://bridge-paye.com'
+          : cfg.appUrl.replace(/\/+$/, ''));
 
   res.json({
     providers: providerManager.listProviders(),
@@ -276,6 +290,12 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
       apiKeyHasNonAscii: cfg.bridgePay.apiKeyHasNonAscii,
       keyModeMismatch: cfg.bridgePay.keyModeMismatch,
       urlModeMismatch: cfg.bridgePay.urlModeMismatch,
+      apiUrlSource:
+        cfg.bridgePay.envPresence.BRIDGE_PAY_API_URL !== 'MISSING'
+          ? 'CUSTOM_ENV'
+          : cfg.bridgePay.env === 'LIVE'
+            ? 'DEFAULT_LIVE'
+            : 'DEFAULT_TEST',
       webhookSecretConfigured: cfg.bridgePay.isWebhookSecretConfigured,
       proxyConfigured: cfg.bridgePay.isProxyConfigured,
       missingParams: cfg.bridgePay.missingParams,
@@ -610,6 +630,8 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
     res.json({
       ...result,
       provider: 'bridgepay',
+      idempotencyKey: cleanIdem,
+      firestoreTxId,
       bridgeFee: depositCalc.bridgeFee,
       providerFee: depositCalc.providerFee,
       netAfterFee: depositCalc.netAfterFee,
@@ -619,7 +641,10 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
   } catch (error) {
     if (error instanceof ProviderGatewayError) {
       console.warn('Payment gateway notice:', error.diagnosticCode || error.httpStatus);
-      res.status(error.httpStatus).json({ error: sanitizeBridgeErrorMessage(error.message) });
+      res.status(error.httpStatus).json({
+        error: sanitizeBridgeErrorMessage(error.message),
+        ...(error.diagnosticCode ? { code: error.diagnosticCode } : {}),
+      });
       return;
     }
     console.error('Payment initiation error:', error);
@@ -1292,7 +1317,7 @@ apiRouter.post('/payments/guest-checkout', rateLimit(60_000, 15, 'guest_checkout
         customerEmail: cleanPayerEmail || undefined,
         customerPhone: cleanPhone || undefined,
         description: `Lien BRIDGE — ${String(linkData.title || cleanToken).slice(0, 120)}`,
-        callbackUrl: reqOrigin,
+        callbackUrl: reqOrigin ? `${reqOrigin}/pay/${encodeURIComponent(cleanToken)}` : undefined,
       },
       undefined,
       {
@@ -2050,16 +2075,37 @@ async function settleDirectDepositInFirestore(
   }
   const uid = session.userId;
   const safeIdem = (session.idempotencyKey || providerReference).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  const safeProviderRef = providerReference.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 96);
   const txId = session.firestoreTxId || `tx_dep_${safeIdem}`;
   const reference = (session.merchantReference || `DEP-${safeIdem.slice(0, 10).toUpperCase()}`).slice(0, 64);
+
+  // Secondary cross-ID idempotency guard: block double credit even if a legacy client wrote a different doc ID for the same providerReference
+  const existingByProviderRef = await adminDb
+    .collection('transactions')
+    .where('userId', '==', uid)
+    .where('providerReference', '==', providerReference)
+    .limit(1)
+    .get();
+  if (!existingByProviderRef.empty) {
+    try {
+      paymentService.confirmCredit(providerReference, uid, existingByProviderRef.docs[0].id);
+    } catch {
+      // Ignore if session expired in memory
+    }
+    return { settledNow: false, alreadyCredited: true, txId: existingByProviderRef.docs[0].id };
+  }
 
   let settledNow = false;
   let alreadyCredited = false;
 
   await adminDb.runTransaction(async (tx) => {
     const txRef = adminDb.collection('transactions').doc(txId);
-    const existingTx = await tx.get(txRef);
-    if (existingTx.exists) {
+    const legacyClientTxRef = adminDb.collection('transactions').doc(`tx_dep_bridgepay_${safeProviderRef}`.slice(0, 128));
+    const [existingTx, existingLegacyTx] = await Promise.all([
+      tx.get(txRef),
+      tx.get(legacyClientTxRef),
+    ]);
+    if (existingTx.exists || existingLegacyTx.exists) {
       alreadyCredited = true;
       return;
     }
@@ -2562,20 +2608,28 @@ async function processIncomingWebhook(providerDefault: string, req: RawBodyReque
     const isOk = vt.status === 'COMPLETED';
     let paymentLinkSettledViaWebhook = false;
 
-    if (isPayout && result.payoutSession && isAdminDbConfigured()) {
-      try {
-        await settlePayoutInFirestore(
-          result.payoutSession.providerReference,
-          isOk ? 'COMPLETED' : 'FAILED',
-          result.payoutSession,
-          vt.failureReason,
-        );
-      } catch (settleErr) {
+    if (isPayout && result.payoutSession) {
+      if (!isAdminDbConfigured()) {
         paymentService.markWebhookUnsettled(vt.providerReference);
-        console.error(
-          'Webhook payout settlement failed (will retry):',
-          settleErr instanceof Error ? settleErr.message : 'settlement_error',
-        );
+        console.error('[SasPay WEBHOOK] Règlement retrait impossible : Firebase Admin non configuré.', {
+          providerReference: vt.providerReference,
+          status: vt.status,
+        });
+      } else {
+        try {
+          await settlePayoutInFirestore(
+            result.payoutSession.providerReference,
+            isOk ? 'COMPLETED' : 'FAILED',
+            result.payoutSession,
+            vt.failureReason,
+          );
+        } catch (settleErr) {
+          paymentService.markWebhookUnsettled(vt.providerReference);
+          console.error(
+            'Webhook payout settlement failed (will retry):',
+            settleErr instanceof Error ? settleErr.message : 'settlement_error',
+          );
+        }
       }
     } else if (!isPayout && isOk && vt.verified) {
       const linkSession =
@@ -2613,17 +2667,37 @@ async function processIncomingWebhook(providerDefault: string, req: RawBodyReque
             settleErr instanceof Error ? settleErr.message : 'settlement_error',
           );
         }
-      } else if (result.depositSession && result.depositSession.userId && isAdminDbConfigured()) {
-        try {
-          await settleDirectDepositInFirestore(vt.providerReference, result.depositSession);
-        } catch (settleErr) {
+      } else if (result.depositSession && result.depositSession.userId) {
+        if (!isAdminDbConfigured()) {
           paymentService.markWebhookUnsettled(vt.providerReference);
-          console.error(
-            'Webhook direct deposit settlement failed (will retry):',
-            settleErr instanceof Error ? settleErr.message : 'settlement_error',
-          );
+          console.error('[SasPay WEBHOOK] Crédit dépôt impossible : Firebase Admin non configuré.', {
+            providerReference: vt.providerReference,
+            userId: result.depositSession.userId,
+          });
+        } else {
+          try {
+            await settleDirectDepositInFirestore(vt.providerReference, result.depositSession);
+          } catch (settleErr) {
+            paymentService.markWebhookUnsettled(vt.providerReference);
+            console.error(
+              'Webhook direct deposit settlement failed (will retry):',
+              settleErr instanceof Error ? settleErr.message : 'settlement_error',
+            );
+          }
         }
+      } else {
+        console.warn('[SasPay WEBHOOK UNMATCHED] Transaction vérifiée sans session locale correspondante.', {
+          providerReference: vt.providerReference,
+          status: vt.status,
+          amount: vt.amount,
+          currency: vt.currency,
+        });
       }
+    } else if (isPayout && !result.payoutSession) {
+      console.warn('[SasPay WEBHOOK UNMATCHED] Retrait reçu sans session payout locale correspondante.', {
+        providerReference: vt.providerReference,
+        status: vt.status,
+      });
     }
 
     if (!paymentLinkSettledViaWebhook) {
@@ -2658,6 +2732,7 @@ async function processIncomingWebhook(providerDefault: string, req: RawBodyReque
     received: true,
     duplicate: result.duplicate,
     alreadyVerified: result.alreadyVerified,
+    ...(result.testEvent ? { testEvent: true } : {}),
     verifiedTransaction: result.verifiedTransaction
       ? {
           providerReference: result.verifiedTransaction.providerReference,

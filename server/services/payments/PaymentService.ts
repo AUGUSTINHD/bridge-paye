@@ -254,7 +254,8 @@ class PaymentService {
     providerReference: string,
     options?: { requesterUid?: string; claimCredit?: boolean },
   ): Promise<PaymentVerifyResponse> {
-    const session = this.depositSessions.get(providerReference);
+    const session = this.findDepositSession(providerReference);
+    const canonicalRef = session?.providerReference || providerReference;
     if (session?.userId && options?.requesterUid && session.userId !== options.requesterUid) {
       throw new ProviderGatewayError('Vous n’êtes pas autorisé à vérifier cette transaction.', 403);
     }
@@ -262,7 +263,8 @@ class PaymentService {
     if (session?.credited) {
       return {
         provider: session.provider,
-        providerReference,
+        providerReference: canonicalRef,
+        merchantReference: session.merchantReference,
         status: 'COMPLETED',
         verified: true,
         amount: session.expectedAmount,
@@ -275,7 +277,7 @@ class PaymentService {
     }
 
     const driver = providerManager.driver(session?.provider || providerName);
-    const verification = await driver.verifyTransaction(providerReference);
+    const verification = await driver.verifyTransaction(canonicalRef);
 
     // Cross-check amount and currency against initiated session if available
     if (session && verification.verified) {
@@ -343,7 +345,7 @@ class PaymentService {
     requesterUid?: string,
     creditTxId?: string,
   ): { confirmed: boolean; alreadyCredited: boolean } {
-    const session = this.depositSessions.get(providerReference);
+    const session = this.findDepositSession(providerReference);
     if (!session) {
       throw new ProviderGatewayError(
         'Session de dépôt introuvable ou expirée. Aucun crédit automatique n’a été autorisé.',
@@ -365,7 +367,7 @@ class PaymentService {
   }
 
   public releaseCreditLock(providerReference: string, requesterUid?: string): void {
-    const session = this.depositSessions.get(providerReference);
+    const session = this.findDepositSession(providerReference);
     if (!session) return;
     if (session.userId && requesterUid && session.userId !== requesterUid) return;
     if (!session.credited) {
@@ -646,6 +648,7 @@ class PaymentService {
     accepted: boolean;
     duplicate: boolean;
     alreadyVerified: boolean;
+    testEvent?: boolean;
     verifiedTransaction?: PaymentVerifyResponse;
     depositSession?: DepositSessionRecord;
     payoutSession?: PayoutSessionRecord;
@@ -654,11 +657,13 @@ class PaymentService {
     const driver = providerManager.driver(providerName);
     let signatureValid = false;
     let webhookEventHeader = '';
+    let rejectionReason = '';
 
     if (driver instanceof BridgePayProvider) {
       const check = driver.verifyWebhookRequest(rawBody, headers);
       signatureValid = check.valid;
       webhookEventHeader = check.event || '';
+      rejectionReason = check.reason || '';
     } else {
       const sigRaw =
         headers['x-bridge-signature'] ||
@@ -666,49 +671,107 @@ class PaymentService {
         '';
       const sig = Array.isArray(sigRaw) ? sigRaw[0] || '' : String(sigRaw || '');
       signatureValid = driver.verifyWebhookSignature(rawBody, sig);
+      if (!signatureValid) rejectionReason = 'Signature webhook invalide.';
     }
 
     const nestedData =
-      typeof parsedBody.data === 'object' && parsedBody.data !== null
+      typeof parsedBody.data === 'object' && parsedBody.data !== null && !Array.isArray(parsedBody.data)
         ? (parsedBody.data as Record<string, unknown>)
         : {};
+    const nestedPayment =
+      typeof nestedData.payment === 'object' && nestedData.payment !== null && !Array.isArray(nestedData.payment)
+        ? (nestedData.payment as Record<string, unknown>)
+        : {};
+    const nestedPayout =
+      typeof nestedData.payout === 'object' && nestedData.payout !== null && !Array.isArray(nestedData.payout)
+        ? (nestedData.payout as Record<string, unknown>)
+        : {};
+    const nestedTx =
+      typeof nestedData.transaction === 'object' && nestedData.transaction !== null && !Array.isArray(nestedData.transaction)
+        ? (nestedData.transaction as Record<string, unknown>)
+        : {};
     const nestedMeta =
-      typeof nestedData.metadata === 'object' && nestedData.metadata !== null
+      typeof nestedData.metadata === 'object' && nestedData.metadata !== null && !Array.isArray(nestedData.metadata)
         ? (nestedData.metadata as Record<string, unknown>)
-        : typeof parsedBody.metadata === 'object' && parsedBody.metadata !== null
+        : typeof parsedBody.metadata === 'object' && parsedBody.metadata !== null && !Array.isArray(parsedBody.metadata)
           ? (parsedBody.metadata as Record<string, unknown>)
           : {};
 
-    const rawReference = String(
-      nestedData.payment_id ||
-        nestedData.payout_id ||
-        nestedData.checkout_session_id ||
-        nestedData.id ||
-        parsedBody.merchant_transaction_id ||
-        parsedBody.cpm_trans_id ||
-        parsedBody.transaction_id ||
-        nestedData.external_reference ||
-        parsedBody.external_reference ||
-        nestedData.reference ||
-        parsedBody.reference ||
-        nestedMeta.bridge_reference ||
-        '',
-    ).trim();
+    const referenceCandidates = Array.from(
+      new Set(
+        [
+          nestedData.payment_id,
+          nestedData.payout_id,
+          nestedData.transaction_id,
+          nestedData.checkout_session_id,
+          nestedPayment.payment_id,
+          nestedPayment.id,
+          nestedPayout.payout_id,
+          nestedPayout.id,
+          nestedTx.id,
+          nestedData.id,
+          parsedBody.payment_id,
+          parsedBody.payout_id,
+          parsedBody.merchant_transaction_id,
+          parsedBody.cpm_trans_id,
+          parsedBody.transaction_id,
+          nestedData.external_reference,
+          nestedPayment.external_reference,
+          nestedPayout.external_reference,
+          parsedBody.external_reference,
+          nestedData.reference,
+          parsedBody.reference,
+          nestedMeta.bridge_reference,
+        ]
+          .map((v) => (typeof v === 'string' || typeof v === 'number' ? String(v).trim() : ''))
+          .filter(Boolean),
+      ),
+    );
 
-    const matchedDeposit = rawReference
-      ? this.depositSessions.get(rawReference) ||
-        Array.from(this.depositSessions.values()).find(
-          (s) => s.merchantReference === rawReference || s.providerReference === rawReference,
-        )
-      : undefined;
+    const rawReference = referenceCandidates[0] || '';
 
-    const reference = matchedDeposit?.providerReference || rawReference;
+    let matchedDeposit: DepositSessionRecord | undefined;
+    let payoutSession: PayoutSessionRecord | undefined;
+    for (const candidate of referenceCandidates) {
+      if (!matchedDeposit) {
+        matchedDeposit = this.findDepositSession(candidate);
+      }
+      if (!payoutSession) {
+        payoutSession = this.getPayoutSession(candidate);
+      }
+      if (matchedDeposit || payoutSession) break;
+    }
+
+    const reference =
+      payoutSession?.providerReference ||
+      matchedDeposit?.providerReference ||
+      rawReference;
     const rawStatus = String(
-      nestedData.status || parsedBody.status || parsedBody.cpm_result || 'UNKNOWN',
+      nestedData.status ||
+        nestedPayment.status ||
+        nestedPayout.status ||
+        nestedTx.status ||
+        parsedBody.status ||
+        parsedBody.cpm_result ||
+        'UNKNOWN',
     ).toUpperCase();
-    const amount = Number(nestedData.amount ?? parsedBody.amount ?? parsedBody.cpm_amount ?? 0);
+    const amount = Number(
+      nestedData.amount ??
+        nestedPayment.amount ??
+        nestedPayout.amount ??
+        nestedTx.amount ??
+        parsedBody.amount ??
+        parsedBody.cpm_amount ??
+        0,
+    );
     const currency = String(
-      nestedData.currency || parsedBody.currency || parsedBody.cpm_currency || 'XAF',
+      nestedData.currency ||
+        nestedPayment.currency ||
+        nestedPayout.currency ||
+        nestedTx.currency ||
+        parsedBody.currency ||
+        parsedBody.cpm_currency ||
+        'XAF',
     ).toUpperCase();
     const eventName = String(
       webhookEventHeader || parsedBody.event || parsedBody.type || '',
@@ -720,7 +783,6 @@ class PaymentService {
         (reference ? `${providerName}:${reference}:${eventName || rawStatus}` : crypto.randomUUID()),
     );
 
-    const payoutSession = reference ? this.getPayoutSession(reference) : undefined;
     const isPayoutWebhook = Boolean(
       payoutSession ||
         webhookType === 'transfer' ||
@@ -745,10 +807,23 @@ class PaymentService {
         !crypto.timingSafeEqual(expectedBuf, incomingBuf)
       ) {
         signatureValid = false;
+        rejectionReason = 'notify_token invalide sur webhook payout.';
       }
     }
 
     if (!signatureValid) {
+      console.warn(
+        '[SasPay WEBHOOK REJECTED]',
+        JSON.stringify({
+          provider: providerName,
+          event: eventName || null,
+          reference: reference || null,
+          reason: rejectionReason || 'signature_invalid',
+          hasSignatureHeader: Boolean(headers['x-webhook-signature'] || headers['x-bridge-signature']),
+          hasTimestampHeader: Boolean(headers['x-webhook-timestamp']),
+          rawBodyBytes: Buffer.byteLength(rawBody, 'utf8'),
+        }),
+      );
       const rejected: WebhookEventRecord = {
         id: `wh_${crypto.randomBytes(6).toString('hex')}`,
         eventId,
@@ -768,6 +843,45 @@ class PaymentService {
         duplicate: false,
         alreadyVerified: false,
         record: rejected,
+      };
+    }
+
+    // Handle signed provider test/ping events (e.g. SasPay "webhook.test") cleanly without hitting verify endpoints
+    if (
+      eventName === 'webhook.test' ||
+      eventName === 'webhook.ping' ||
+      eventName === 'test' ||
+      eventName === 'ping'
+    ) {
+      const testRecord: WebhookEventRecord = {
+        id: `wh_${crypto.randomBytes(6).toString('hex')}`,
+        eventId: `test_${eventId}_${Date.now()}`,
+        provider: providerName,
+        reference: reference || 'webhook.test',
+        status: 'TEST_EVENT_VERIFIED',
+        verifiedRemotely: false,
+        amount: 0,
+        currency,
+        signatureValid: true,
+        processed: true,
+        receivedAt: new Date().toISOString(),
+      };
+      this.processedWebhooks.set(testRecord.eventId, testRecord);
+      this.persist();
+      console.info(
+        '[SasPay WEBHOOK TEST OK]',
+        JSON.stringify({
+          provider: providerName,
+          event: eventName,
+          reference: testRecord.reference,
+        }),
+      );
+      return {
+        accepted: true,
+        duplicate: false,
+        alreadyVerified: false,
+        testEvent: true,
+        record: testRecord,
       };
     }
 
@@ -819,8 +933,15 @@ class PaymentService {
         if (verifiedTransaction.status === 'COMPLETED' || verifiedTransaction.status === 'FAILED') {
           this.verifiedWebhookRefs.add(reference);
         }
-      } catch {
+      } catch (verifyErr) {
         finalStatus = 'VERIFY_FAILED';
+        console.error('[SasPay WEBHOOK VERIFY_FAILED]', {
+          provider: providerName,
+          event: eventName || null,
+          reference,
+          isPayoutWebhook,
+          error: verifyErr instanceof Error ? verifyErr.message : 'verify_error',
+        });
       }
     }
 
@@ -835,11 +956,15 @@ class PaymentService {
       amount: verifiedTransaction?.amount ?? amount,
       currency: verifiedTransaction?.currency || currency,
       signatureValid: true,
-      processed: true,
+      processed: verifiedRemotely && (finalStatus === 'COMPLETED' || finalStatus === 'FAILED'),
       receivedAt: new Date().toISOString(),
     };
-    this.processedWebhooks.set(eventId, record);
-    this.persist();
+    // Only lock eventId as processed once remote verification reaches a terminal state (COMPLETED/FAILED).
+    // Never cache VERIFY_FAILED or PENDING so SasPay webhook retries are not falsely dropped as duplicates.
+    if (verifiedRemotely && (finalStatus === 'COMPLETED' || finalStatus === 'FAILED')) {
+      this.processedWebhooks.set(eventId, record);
+      this.persist();
+    }
 
     return {
       accepted: true,
@@ -1024,7 +1149,7 @@ class PaymentService {
     if (!reference) return;
     this.verifiedWebhookRefs.delete(reference);
     for (const [eventId, rec] of this.processedWebhooks.entries()) {
-      if (rec.reference === reference && rec.status === 'COMPLETED') {
+      if (rec.reference === reference && (rec.status === 'COMPLETED' || rec.status === 'FAILED')) {
         this.processedWebhooks.delete(eventId);
       }
     }
