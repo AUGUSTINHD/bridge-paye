@@ -22,6 +22,7 @@ import {
   Shield,
   Search,
   ChevronRight,
+  PlusCircle,
 } from 'lucide-react';
 import { BrigeLogo } from './BrigeLogo.tsx';
 import { PWAInstallButton } from './PWAInstallButton.tsx';
@@ -59,20 +60,31 @@ const AppSidebarContent: React.FC<AppSidebarContentProps> = ({
   ];
 
   return (
-    <div className="flex flex-col h-full bg-white dark:bg-[#0E1526] night:bg-[#060B18] text-[#0B1F3A] dark:text-slate-200 border-r border-slate-200/75 dark:border-slate-800/80 night:border-[#162344]">
-      <div className="px-5 py-5 border-b border-slate-100 dark:border-slate-800/80 night:border-[#162344] shrink-0">
+    <div
+      className="relative flex flex-col h-full text-slate-200 border-r border-white/10 overflow-hidden"
+      style={{
+        background: 'linear-gradient(180deg, #061224 0%, #091A36 60%, #061224 100%)',
+      }}
+    >
+      {/* Subtle electric blue top glow */}
+      <div
+        className="pointer-events-none absolute -top-20 -left-20 h-56 w-56 rounded-full opacity-30 blur-3xl"
+        style={{ background: 'radial-gradient(circle, #1565FF 0%, transparent 70%)' }}
+      />
+
+      <div className="relative z-10 px-5 py-5 border-b border-white/10 shrink-0">
         <button type="button" onClick={() => onNav('/')} className="cursor-pointer block text-left">
-          <BrigeLogo size="md" />
-          <p className="mt-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+          <BrigeLogo variant="light" size="md" />
+          <p className="mt-1.5 text-[11px] font-medium text-sky-300/75">
             Espace Client · Afrique
           </p>
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
+      <nav className="relative z-10 flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {groups.map((grp) => (
           <div key={grp.id} className="space-y-1">
-            <p className="px-3 pb-1 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            <p className="px-3 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400/80">
               {grp.label}
             </p>
             {grp.items.map((item) => {
@@ -86,18 +98,22 @@ const AppSidebarContent: React.FC<AppSidebarContentProps> = ({
                   key={item.path}
                   type="button"
                   onClick={() => onNav(item.path)}
-                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-[13.5px] rounded-[12px] transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-2.5 text-[13.5px] rounded-[14px] transition-all whitespace-nowrap cursor-pointer ${
                     active
-                      ? 'bg-[#EEF4FF] text-[#1D63ED] dark:bg-[#1D63ED]/15 dark:text-blue-400 font-semibold'
-                      : 'text-slate-600 dark:text-slate-300 font-medium hover:bg-slate-100/75 dark:hover:bg-slate-800/70 hover:text-[#0B1F3A] dark:hover:text-white'
+                      ? 'bg-[#1565FF] text-white font-semibold shadow-[0_8px_20px_rgba(21,101,255,0.38)]'
+                      : 'text-slate-300 font-medium hover:bg-white/[0.07] hover:text-white'
                   }`}
                 >
                   <span className="flex items-center gap-3 min-w-0">
-                    <Icon className={`w-[17px] h-[17px] shrink-0 ${active ? 'text-[#1D63ED] dark:text-blue-400' : 'text-slate-400 dark:text-slate-500'}`} />
+                    <Icon
+                      className={`w-[17px] h-[17px] shrink-0 ${
+                        active ? 'text-white' : 'text-sky-300/70'
+                      }`}
+                    />
                     <span className="truncate">{item.label}</span>
                   </span>
                   {typeof item.badge === 'number' && item.badge > 0 && (
-                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-red-500 text-white rounded-md tabular-nums shrink-0">
+                    <span className="px-1.5 py-0.5 text-[10px] font-semibold bg-rose-500 text-white rounded-full tabular-nums shrink-0">
                       {item.badge}
                     </span>
                   )}
@@ -108,22 +124,22 @@ const AppSidebarContent: React.FC<AppSidebarContentProps> = ({
         ))}
       </nav>
 
-      <div className="p-3 border-t border-slate-100 dark:border-slate-800/80 night:border-[#162344] space-y-1.5 shrink-0">
+      <div className="relative z-10 p-3 border-t border-white/10 space-y-1.5 shrink-0">
         <PWAInstallButton variant="sidebar" />
         {isAdmin && (
           <button
             type="button"
             onClick={() => onNav('/admin/dashboard')}
-            className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-[#0B1F3A] dark:text-slate-200 bg-slate-100/90 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-700/80 rounded-[12px] cursor-pointer transition-colors"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-white bg-white/10 hover:bg-white/15 border border-white/10 rounded-[14px] cursor-pointer transition-colors"
           >
-            <Shield className="w-4 h-4 text-[#1D63ED] dark:text-blue-400 shrink-0" />
+            <Shield className="w-4 h-4 text-sky-400 shrink-0" />
             <span>Console Administrateur</span>
           </button>
         )}
         <button
           type="button"
           onClick={onLogout}
-          className="w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-[12px] cursor-pointer transition-colors"
+          className="w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/15 rounded-[14px] cursor-pointer transition-colors"
         >
           <LogOut className="w-4 h-4 shrink-0" />
           <span>Déconnexion</span>
@@ -156,7 +172,8 @@ export const AppShell: React.FC<AppShellProps> = ({
       { path: '/app/dashboard', label: 'Tableau de bord', icon: Home, group: 'core' },
       { path: '/app/wallet', label: 'Portefeuille', icon: Wallet, group: 'core' },
       { path: '/app/send-money', label: 'Envoyer de l’argent', icon: Send, group: 'core' },
-      { path: '/app/deposit', label: 'Recevoir / Déposer', icon: ArrowDownLeft, group: 'core' },
+      { path: '/app/receive', label: 'Recevoir de l’argent', icon: ArrowDownLeft, group: 'core' },
+      { path: '/app/deposit', label: 'Déposer des fonds', icon: PlusCircle, group: 'core' },
       { path: '/app/withdraw', label: 'Retirer de l’argent', icon: ArrowUpRight, group: 'core' },
       { path: '/app/payment-links', label: 'Liens de paiement', icon: QrCode, group: 'core' },
       { path: '/app/transactions', label: 'Transactions', icon: ListOrdered, group: 'core' },
@@ -206,9 +223,9 @@ export const AppShell: React.FC<AppShellProps> = ({
       : 'Client BRIDGE';
 
   return (
-    <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0A0F1D] night:bg-[#040814] text-[#0B1F3A] dark:text-slate-100 night:text-slate-100 flex transition-colors">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-64 shrink-0 sticky top-0 h-screen">
+    <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#071121] night:bg-[#030916] text-[#061224] dark:text-slate-100 flex transition-colors">
+      {/* Desktop Midnight Navy Sidebar */}
+      <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen">
         <AppSidebarContent
           navItems={navItems}
           currentPath={currentPath}
@@ -221,12 +238,15 @@ export const AppShell: React.FC<AppShellProps> = ({
       {/* Mobile Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div className="fixed inset-0 bg-slate-950/50 backdrop-blur-[2px]" onClick={() => setDrawerOpen(false)} />
+          <div
+            className="fixed inset-0 bg-[#040B18]/65 backdrop-blur-[3px]"
+            onClick={() => setDrawerOpen(false)}
+          />
           <aside className="relative w-72 max-w-[85vw] h-full z-10 shadow-2xl">
             <button
               type="button"
               onClick={() => setDrawerOpen(false)}
-              className="absolute top-4 right-4 p-1.5 rounded-lg text-slate-400 hover:text-[#0B1F3A] dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer z-20 transition-colors"
+              className="absolute top-4 right-4 p-1.5 rounded-full text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer z-20 transition-colors"
               aria-label="Fermer le menu"
             >
               <X className="w-5 h-5" />
@@ -244,20 +264,20 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-16 bg-white/88 dark:bg-[#0E1526]/90 night:bg-[#060B18]/90 backdrop-blur-md border-b border-slate-200/70 dark:border-slate-800/80 night:border-[#162344] px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
+        <header className="sticky top-0 z-30 h-[68px] bg-white/88 dark:bg-[#0A172D]/90 night:bg-[#050E1E]/90 backdrop-blur-xl border-b border-[#E2E9F5] dark:border-[#1C3154] night:border-[#162A4F] px-4 sm:px-6 flex items-center justify-between gap-4 no-print">
           <div className="flex items-center gap-3 flex-1 max-w-xl">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
-              className="lg:hidden p-2 border border-slate-200/80 dark:border-slate-700 night:border-[#192847] rounded-[12px] text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800 cursor-pointer shrink-0 transition-colors"
+              className="lg:hidden p-2 border border-[#DCE5F4] dark:border-[#1C3154] rounded-full text-[#061224] dark:text-slate-200 hover:bg-[#EDF2FA] dark:hover:bg-[#132442] cursor-pointer shrink-0 transition-colors"
               aria-label="Menu"
             >
               <Menu className="w-5 h-5" />
             </button>
 
             <div className="relative flex-1">
-              <div className="flex items-center gap-2.5 bg-[#F7F8FC] dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[12px] px-3.5 py-2 focus-within:bg-white dark:focus-within:bg-[#151E32] night:focus-within:bg-[#101B33] focus-within:border-[#1D63ED] transition-colors">
-                <Search className="w-4 h-4 text-slate-400 shrink-0" />
+              <div className="flex items-center gap-2.5 bg-[#F4F7FB] dark:bg-[#091529] night:bg-[#040B19] border border-[#DCE5F4] dark:border-[#1C3154] rounded-full px-4 py-2 focus-within:bg-white dark:focus-within:bg-[#0D1A30] focus-within:border-[#1565FF] transition-colors">
+                <Search className="w-4 h-4 text-[#6B7E9D] shrink-0" />
                 <input
                   type="text"
                   value={searchQuery}
@@ -272,12 +292,12 @@ export const AppShell: React.FC<AppShellProps> = ({
                   }}
                   placeholder="Rechercher une section ou un service..."
                   aria-label="Rechercher une fonction"
-                  className="w-full text-sm bg-transparent text-[#0B1F3A] dark:text-slate-100 night:text-slate-100 placeholder:text-slate-400 focus:outline-none focus-visible:shadow-none border-0"
+                  className="w-full text-[13.5px] bg-transparent text-[#061224] dark:text-slate-100 placeholder:text-[#7D90B0] focus:outline-none focus-visible:shadow-none border-0"
                 />
               </div>
 
               {searchFocused && searchMatches.length > 0 && (
-                <div className="absolute left-0 right-0 mt-1.5 bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/80 dark:border-slate-700 night:border-[#192847] rounded-[16px] shadow-[0_12px_32px_rgba(11,31,58,0.12)] py-1.5 z-40">
+                <div className="absolute left-0 right-0 mt-2 bg-white dark:bg-[#0D1A30] border border-[#DCE5F4] dark:border-[#1C3154] rounded-[20px] shadow-[0_18px_40px_rgba(6,18,36,0.14)] py-1.5 z-40">
                   {searchMatches.map((match) => {
                     const Icon = match.icon;
                     return (
@@ -285,10 +305,10 @@ export const AppShell: React.FC<AppShellProps> = ({
                         key={match.path}
                         type="button"
                         onMouseDown={() => handleNav(match.path)}
-                        className="w-full px-3.5 py-2.5 text-left text-xs font-medium text-[#0B1F3A] dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800/80 night:hover:bg-[#101B33] flex items-center justify-between cursor-pointer transition-colors"
+                        className="w-full px-4 py-2.5 text-left text-xs font-medium text-[#061224] dark:text-slate-100 hover:bg-[#F4F7FB] dark:hover:bg-[#132442] flex items-center justify-between cursor-pointer transition-colors"
                       >
                         <span className="flex items-center gap-2.5">
-                          <Icon className="w-4 h-4 text-[#1D63ED] dark:text-blue-400" />
+                          <Icon className="w-4 h-4 text-[#1565FF] dark:text-sky-400" />
                           <span>{match.label}</span>
                         </span>
                         <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
@@ -307,12 +327,12 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               onClick={() => handleNav('/app/notifications')}
-              className="relative p-2.5 rounded-[12px] border border-slate-200/80 dark:border-slate-700/80 night:border-[#192847] bg-white dark:bg-[#111829] night:bg-[#0A1122] hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-200 cursor-pointer transition-colors"
+              className="relative p-2.5 rounded-full border border-[#DCE5F4] dark:border-[#1C3154] bg-white dark:bg-[#0D1A30] hover:bg-[#F4F7FB] dark:hover:bg-[#132442] text-[#061224] dark:text-slate-200 cursor-pointer transition-colors"
               aria-label="Notifications"
             >
               <Bell className="w-4 h-4" />
               {unreadNotifications > 0 && (
-                <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
                   {unreadNotifications}
                 </span>
               )}
@@ -321,19 +341,19 @@ export const AppShell: React.FC<AppShellProps> = ({
             <button
               type="button"
               onClick={() => handleNav('/app/profile')}
-              className="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-[12px] hover:bg-slate-100/80 dark:hover:bg-slate-800 night:hover:bg-[#101B33] transition-colors cursor-pointer"
+              className="flex items-center gap-2.5 pl-1 pr-2.5 py-1 rounded-full border border-transparent hover:border-[#DCE5F4] dark:hover:border-[#1C3154] hover:bg-[#F4F7FB] dark:hover:bg-[#132442] transition-colors cursor-pointer"
             >
               <img
                 src={profile?.photoUrl || userAvatarImg}
                 alt={displayName}
                 referrerPolicy="no-referrer"
-                className="w-9 h-9 rounded-full object-cover bg-slate-100 dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shrink-0"
+                className="w-9 h-9 rounded-full object-cover bg-slate-100 dark:bg-slate-800 border-2 border-[#EBF3FF] dark:border-[#1C3154] shrink-0"
               />
               <div className="hidden sm:block text-left min-w-0">
-                <p className="text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 truncate max-w-[140px]">
+                <p className="text-xs font-semibold text-[#061224] dark:text-white truncate max-w-[140px]">
                   {displayName}
                 </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                <p className="text-[11px] text-[#556682] dark:text-slate-400 truncate">
                   {isVerified ? 'Compte vérifié' : 'Compte actif'}
                 </p>
               </div>
@@ -345,8 +365,8 @@ export const AppShell: React.FC<AppShellProps> = ({
           {children}
         </main>
 
-        {/* Mobile Floating Dock (Boostellio-inspired rounded tabbar) */}
-        <nav className="lg:hidden fixed bottom-3 inset-x-3 z-30 bg-white/95 dark:bg-[#111829]/95 night:bg-[#0A1122]/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 night:border-[#192847] rounded-[20px] shadow-[0_8px_28px_rgba(11,31,58,0.12)] grid grid-cols-5 h-14 px-1 no-print">
+        {/* Mobile Floating Midnight-Glass Dock */}
+        <nav className="lg:hidden fixed bottom-3 inset-x-3 z-30 bg-[#061224]/95 backdrop-blur-xl border border-white/15 rounded-[24px] shadow-[0_14px_34px_rgba(6,18,36,0.34)] grid grid-cols-5 h-[60px] px-1.5 no-print">
           {[
             { path: '/app/dashboard', label: 'Accueil', icon: Home, accent: false },
             { path: '/app/transactions', label: 'Historique', icon: ListOrdered, accent: false },
@@ -355,18 +375,21 @@ export const AppShell: React.FC<AppShellProps> = ({
             { path: '/app/profile', label: 'Profil', icon: User, accent: false },
           ].map((tab) => {
             const Icon = tab.icon;
-            const active = currentPath === tab.path;
+            const active =
+              currentPath === tab.path ||
+              (tab.path === '/app/dashboard' && currentPath === '/app') ||
+              (tab.path !== '/app/dashboard' && currentPath.startsWith(tab.path + '/'));
             return (
               <button
                 key={tab.path}
                 type="button"
                 onClick={() => handleNav(tab.path)}
-                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] rounded-[14px] my-1 transition-colors cursor-pointer ${
+                className={`flex flex-col items-center justify-center gap-0.5 text-[10.5px] rounded-[18px] my-1.5 transition-all cursor-pointer ${
                   active
-                    ? 'bg-[#EEF4FF] dark:bg-[#1D63ED]/15 text-[#1D63ED] dark:text-blue-400 font-semibold'
+                    ? 'bg-[#1565FF] text-white font-semibold shadow-[0_4px_14px_rgba(21,101,255,0.45)]'
                     : tab.accent
-                      ? 'text-[#1D63ED] dark:text-blue-400 font-semibold'
-                      : 'text-slate-500 dark:text-slate-400 font-medium'
+                      ? 'text-sky-300 font-semibold'
+                      : 'text-slate-400 font-medium hover:text-white'
                 }`}
               >
                 <Icon className="w-[17px] h-[17px]" />

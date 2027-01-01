@@ -9,9 +9,11 @@ export interface UserProfile {
   uid: string;
   firstName: string;
   lastName: string;
+  fullName?: string;
   email: string;
   phone?: string;
   country: string;
+  currency?: string;
   city?: string;
   birthDate?: string;
   referralCode?: string;
@@ -27,12 +29,26 @@ export interface UserProfile {
   withdrawalsDisabled?: boolean;
   balanceFrozen?: boolean;
   customDepositFeePercent?: number;
+  customDepositFeeEnabled?: boolean;
+  customDepositFeeMode?: 'PERCENT' | 'FIXED';
+  customDepositFeeFixed?: number;
   customWithdrawalFeePercent?: number;
+  customWithdrawalCommissionEnabled?: boolean;
   adminCommissionPercent?: number;
   unverifiedWithdrawalsCount?: number;
   createdAt: string;
   updatedAt: string;
 }
+
+export interface DepositMethodFeeConfig {
+  enabled: boolean;
+  mode: 'PERCENT' | 'FIXED';
+  percent: number;
+  fixed: number;
+  providerFeePercent?: number;
+}
+
+export type DepositMethodFeeMap = Record<string, DepositMethodFeeConfig>;
 
 export interface PublicPayProfile {
   uid: string;
@@ -42,6 +58,17 @@ export interface PublicPayProfile {
   phoneHash?: string;
   country: string;
   primaryCurrency: string;
+  updatedAt: string;
+}
+
+export interface AuthDirectoryEntry {
+  id: string;
+  kind: 'EMAIL' | 'PHONE';
+  identifierHash: string;
+  loginEmail: string;
+  uid: string;
+  country: string;
+  createdAt: string;
   updatedAt: string;
 }
 
@@ -99,6 +126,12 @@ export interface TransactionRecord {
   debtDeducted?: number;
   providerFee?: number;
   adminFeeRecipientId?: string;
+  commissionRate?: number;
+  commissionSource?: string;
+  bridgeFeeType?: 'WITHDRAWAL_COMMISSION' | 'DEPOSIT_FEE';
+  providerReference?: string;
+  fxSource?: string;
+  fxRateTimestamp?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -300,6 +333,18 @@ export interface CountryConfig {
   maxTransfer: number;
   dailyLimit: number;
   monthlyLimit: number;
+  minDeposit?: number;
+  maxDeposit?: number;
+  minWithdrawal?: number;
+  maxWithdrawal?: number;
+  depositMethods?: string[];
+  withdrawalMethods?: string[];
+  receiveMethods?: string[];
+  sendMethods?: string[];
+  allowedCurrencies?: string[];
+  depositFeePercent?: number;
+  withdrawalFeePercent?: number;
+  transferFeePercent?: number;
 }
 
 export interface CorridorConfig {
@@ -365,6 +410,13 @@ export interface SystemSettings {
   autoApproveLowRiskWithdrawalLimit: number;
   withdrawalsGloballyBlocked?: boolean;
   globalWithdrawalBlockedMessage?: string;
+  minDepositAmount?: number;
+  minWithdrawalAmount?: number;
+  withdrawalCommissionEnabled?: boolean;
+  depositFeeEnabled?: boolean;
+  depositFeeMode?: 'PERCENT' | 'FIXED';
+  globalDepositFeeFixed?: number;
+  depositMethodFees?: DepositMethodFeeMap;
   depositProviderFeePercent?: number;
   globalDepositFeePercent?: number;
   globalTransferFeePercent?: number;

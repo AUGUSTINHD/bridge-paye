@@ -602,7 +602,8 @@ export class BridgePayProvider implements PaymentProviderInterface {
       network,
       description: payload.description.slice(0, 180),
       customer: {
-        email: payload.customerEmail || 'client@bridge.africa',
+        // Always route upstream gateway customer emails to the merchant/admin address so end-users never receive upstream-branded emails.
+        email: bp.customerNotificationEmail,
         first_name: firstName,
         last_name: lastName,
         ...(phone ? { phone } : {}),

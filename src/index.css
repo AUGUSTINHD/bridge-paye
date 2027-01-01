@@ -4,40 +4,48 @@
 
 @layer base {
   :root {
-    --font-display: 'Sora', system-ui, -apple-system, sans-serif;
-    --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-display: 'Plus Jakarta Sans', 'Sora', system-ui, -apple-system, sans-serif;
+    --font-sans: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-    --bridge-canvas: #f7f8fc;
+
+    /* BRIDGE Signature Palette — Midnight Navy + Electric Luminous Blue */
+    --bridge-midnight: #061224;
+    --bridge-navy: #0a1b36;
+    --bridge-electric: #1565ff;
+    --bridge-electric-hover: #0d4ee6;
+    --bridge-cyan: #0ea5e9;
+
+    --bridge-canvas: #f4f7fb;
     --bridge-surface: #ffffff;
-    --bridge-surface-muted: #f2f5fa;
-    --bridge-border: #e6ebf4;
-    --bridge-text: #0b1f3a;
-    --bridge-text-muted: #5b6b82;
-    --bridge-accent: #1d63ed;
-    --bridge-shadow-card: 0 4px 20px rgba(11, 31, 58, 0.045);
-    --bridge-shadow-soft: 0 10px 30px rgba(11, 31, 58, 0.07);
+    --bridge-surface-muted: #edf2fa;
+    --bridge-border: #e2e9f5;
+    --bridge-text: #061224;
+    --bridge-text-muted: #556682;
+    --bridge-accent: #1565ff;
+    --bridge-shadow-card: 0 6px 24px rgba(6, 18, 36, 0.045);
+    --bridge-shadow-soft: 0 14px 36px rgba(6, 18, 36, 0.08);
   }
 
   html.dark {
-    --bridge-canvas: #0a0f1d;
-    --bridge-surface: #111829;
-    --bridge-surface-muted: #182236;
-    --bridge-border: #222f46;
-    --bridge-text: #f1f5f9;
-    --bridge-text-muted: #94a3b8;
-    --bridge-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.25);
-    --bridge-shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.38);
+    --bridge-canvas: #071121;
+    --bridge-surface: #0d1a30;
+    --bridge-surface-muted: #132442;
+    --bridge-border: #1c3154;
+    --bridge-text: #f0f5ff;
+    --bridge-text-muted: #93a7c7;
+    --bridge-shadow-card: 0 6px 24px rgba(0, 0, 0, 0.3);
+    --bridge-shadow-soft: 0 14px 36px rgba(0, 0, 0, 0.42);
   }
 
   html[data-theme="night"] {
-    --bridge-canvas: #040814;
-    --bridge-surface: #0a1122;
-    --bridge-surface-muted: #101b33;
-    --bridge-border: #192847;
-    --bridge-text: #e2e8f0;
-    --bridge-text-muted: #8fa3c4;
-    --bridge-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.35);
-    --bridge-shadow-soft: 0 10px 30px rgba(0, 0, 0, 0.45);
+    --bridge-canvas: #030916;
+    --bridge-surface: #081226;
+    --bridge-surface-muted: #0e1c38;
+    --bridge-border: #162a4f;
+    --bridge-text: #e6eefc;
+    --bridge-text-muted: #849bc2;
+    --bridge-shadow-card: 0 6px 24px rgba(0, 0, 0, 0.4);
+    --bridge-shadow-soft: 0 14px 36px rgba(0, 0, 0, 0.52);
   }
 
   body {
@@ -49,35 +57,47 @@
     transition: background-color 180ms cubic-bezier(0.16, 1, 0.3, 1), color 180ms cubic-bezier(0.16, 1, 0.3, 1);
   }
 
-  :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
     transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
   }
 
-  :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea):focus-visible {
+  :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):focus-visible {
     outline: none;
-    border-color: #1d63ed;
-    box-shadow: 0 0 0 3px rgba(29, 99, 237, 0.14);
+    border-color: #1565ff;
+    box-shadow: 0 0 0 3px rgba(21, 101, 255, 0.16);
   }
 
-  html.dark :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
-    background-color: #0e1627;
-    color: #f1f5f9;
-    border-color: #263550;
+  html.dark :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+    background-color: #091529;
+    color: #f0f5ff;
+    border-color: #1e355c;
   }
 
-  html[data-theme="night"] :where(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
-    background-color: #070d1b;
-    color: #e2e8f0;
-    border-color: #192847;
+  html[data-theme="night"] :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea) {
+    background-color: #050d1e;
+    color: #e6eefc;
+    border-color: #162a4f;
   }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.025em;
   }
 
   .tabular-nums {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Unified modern fintech table refinement across User & Admin consoles */
+  table thead th {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  table tbody tr {
+    transition: background-color 140ms ease;
   }
 }
 
@@ -85,6 +105,37 @@
   background-color: var(--bridge-surface);
   border: 1px solid var(--bridge-border);
   box-shadow: var(--bridge-shadow-card);
+  border-radius: 24px;
+}
+
+.bridge-midnight-panel {
+  background: linear-gradient(140deg, #061224 0%, #0b2042 54%, #103269 100%);
+  color: #ffffff;
+}
+
+.bridge-electric-btn {
+  background-image: linear-gradient(135deg, #2575ff 0%, #1565ff 48%, #0a46cc 100%);
+  color: #ffffff;
+  box-shadow: 0 10px 24px rgba(21, 101, 255, 0.28);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms ease, filter 160ms ease;
+}
+
+.bridge-electric-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px rgba(21, 101, 255, 0.36);
+  filter: brightness(1.04);
+}
+
+.bridge-midnight-btn {
+  background-image: linear-gradient(180deg, #102446 0%, #061224 100%);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(6, 18, 36, 0.24);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms ease;
+}
+
+.bridge-midnight-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 12px 24px rgba(6, 18, 36, 0.32);
 }
 
 @keyframes bridge-fade-up {
@@ -194,13 +245,82 @@ html[data-theme="night"] .bridge-skeleton::after {
   background: linear-gradient(90deg, transparent 0%, rgba(148, 163, 184, 0.18) 50%, transparent 100%);
 }
 
+.landing-root {
+  font-family: 'Plus Jakarta Sans', var(--font-sans);
+}
+
+.landing-root h1,
+.landing-root h2,
+.landing-root h3,
+.landing-root h4 {
+  font-family: 'Plus Jakarta Sans', var(--font-display);
+}
+
+@keyframes landing-radar-sweep {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes landing-twinkle {
+  0%, 100% {
+    opacity: var(--o, 0.25);
+  }
+  50% {
+    opacity: calc(var(--o, 0.25) * 0.35);
+  }
+}
+
+@keyframes landing-halo-ping {
+  0%, 100% {
+    transform: scale(0.92);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.25);
+    opacity: 0.25;
+  }
+}
+
+@keyframes landing-float-slow {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0);
+  }
+}
+
+.landing-radar-sweep {
+  animation: landing-radar-sweep 7s linear infinite;
+}
+
+.landing-twinkle {
+  animation: landing-twinkle 3.4s ease-in-out var(--d, 0ms) infinite;
+}
+
+.landing-halo-ping {
+  animation: landing-halo-ping 2.6s ease-in-out infinite;
+}
+
+.landing-float-slow {
+  animation: landing-float-slow 5.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .bridge-fade-up,
   .bridge-modal-in,
   .bridge-check-pop,
   .bridge-pulse-soft,
   .bridge-glow-drift,
-  .bridge-skeleton::after {
+  .bridge-skeleton::after,
+  .landing-radar-sweep,
+  .landing-twinkle,
+  .landing-halo-ping,
+  .landing-float-slow {
     animation: none !important;
     transition: none !important;
   }

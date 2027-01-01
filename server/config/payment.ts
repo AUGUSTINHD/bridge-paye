@@ -71,6 +71,8 @@ export interface BridgePayConfig {
     };
   };
   missingParams: string[];
+  /** Email sent to the upstream gateway as customer.email so end-users never receive upstream-branded emails. */
+  customerNotificationEmail: string;
   supportedCurrency: 'XAF';
   supportedChannels: Array<'MTN_MOMO' | 'ORANGE_MONEY' | 'BANK_CARD'>;
 }
@@ -332,6 +334,9 @@ function resolveBridgePayConfig(isProd: boolean): BridgePayConfig {
       },
     },
     missingParams,
+    customerNotificationEmail:
+      resolveWithAliases('BRIDGE_PAY_CUSTOMER_EMAIL', ['SASPAY_CUSTOMER_EMAIL', 'EMAIL_SUPPORT']).value ||
+      'entcheuaugustin@gmail.com',
     supportedCurrency: 'XAF',
     supportedChannels: ['MTN_MOMO', 'ORANGE_MONEY', 'BANK_CARD'],
   };

@@ -50,6 +50,12 @@ export interface DepositSessionRecord {
   payerPhone?: string;
   title?: string;
   quantity?: number;
+  firestoreTxId?: string;
+  bridgeFee?: number;
+  providerFee?: number;
+  commissionRate?: number;
+  commissionSource?: string;
+  treasuryUid?: string;
   createdAt: string;
 }
 
@@ -64,6 +70,12 @@ export interface PayoutSessionRecord {
   mode: 'LIVE' | 'TEST';
   expectedAmount: number;
   expectedCurrency: string;
+  grossAmount?: number;
+  bridgeCommission?: number;
+  commissionRate?: number;
+  commissionSource?: string;
+  treasuryUid?: string;
+  isAdminPayout?: boolean;
   channel: string;
   recipientAccount: string;
   status: 'PENDING' | 'COMPLETED' | 'FAILED';
@@ -167,6 +179,12 @@ class PaymentService {
       payerPhone?: string;
       title?: string;
       quantity?: number;
+      firestoreTxId?: string;
+      bridgeFee?: number;
+      providerFee?: number;
+      commissionRate?: number;
+      commissionSource?: string;
+      treasuryUid?: string;
     },
   ): Promise<PaymentInitResponse> {
     const existing = this.idempotencyCache.get(payload.idempotencyKey);
@@ -198,6 +216,12 @@ class PaymentService {
       ...(extraMeta?.payerPhone ? { payerPhone: extraMeta.payerPhone } : {}),
       ...(extraMeta?.title ? { title: extraMeta.title } : {}),
       ...(extraMeta?.quantity ? { quantity: extraMeta.quantity } : {}),
+      ...(extraMeta?.firestoreTxId ? { firestoreTxId: extraMeta.firestoreTxId } : {}),
+      ...(typeof extraMeta?.bridgeFee === 'number' ? { bridgeFee: extraMeta.bridgeFee } : {}),
+      ...(typeof extraMeta?.providerFee === 'number' ? { providerFee: extraMeta.providerFee } : {}),
+      ...(typeof extraMeta?.commissionRate === 'number' ? { commissionRate: extraMeta.commissionRate } : {}),
+      ...(extraMeta?.commissionSource ? { commissionSource: extraMeta.commissionSource } : {}),
+      ...(extraMeta?.treasuryUid ? { treasuryUid: extraMeta.treasuryUid } : {}),
       createdAt: new Date().toISOString(),
     });
     this.persist();
@@ -353,6 +377,15 @@ class PaymentService {
     providerName: string,
     payload: PayoutRequest,
     ownerUserId?: string,
+    extraMeta?: {
+      firestoreTxId?: string;
+      grossAmount?: number;
+      bridgeCommission?: number;
+      commissionRate?: number;
+      commissionSource?: string;
+      treasuryUid?: string;
+      isAdminPayout?: boolean;
+    },
   ): Promise<PayoutResponse> {
     const existing = this.payoutIdempotencyCache.get(payload.idempotencyKey);
     if (existing) {
@@ -374,6 +407,13 @@ class PaymentService {
       mode: result.mode,
       expectedAmount: payload.amount,
       expectedCurrency: payload.currency,
+      ...(typeof extraMeta?.grossAmount === 'number' ? { grossAmount: extraMeta.grossAmount } : {}),
+      ...(typeof extraMeta?.bridgeCommission === 'number' ? { bridgeCommission: extraMeta.bridgeCommission } : {}),
+      ...(typeof extraMeta?.commissionRate === 'number' ? { commissionRate: extraMeta.commissionRate } : {}),
+      ...(extraMeta?.commissionSource ? { commissionSource: extraMeta.commissionSource } : {}),
+      ...(extraMeta?.treasuryUid ? { treasuryUid: extraMeta.treasuryUid } : {}),
+      ...(typeof extraMeta?.isAdminPayout === 'boolean' ? { isAdminPayout: extraMeta.isAdminPayout } : {}),
+      ...(extraMeta?.firestoreTxId ? { firestoreTxId: extraMeta.firestoreTxId } : {}),
       channel: payload.channel,
       recipientAccount: payload.recipientAccount,
       status: result.status,
@@ -608,6 +648,7 @@ class PaymentService {
     alreadyVerified: boolean;
     verifiedTransaction?: PaymentVerifyResponse;
     depositSession?: DepositSessionRecord;
+    payoutSession?: PayoutSessionRecord;
     record: WebhookEventRecord;
   }> {
     const driver = providerManager.driver(providerName);
@@ -806,6 +847,7 @@ class PaymentService {
       alreadyVerified: Boolean(verifiedTransaction?.verified),
       verifiedTransaction,
       depositSession,
+      payoutSession,
       record,
     };
   }
@@ -939,6 +981,30 @@ class PaymentService {
     const list: DepositSessionRecord[] = [];
     for (const s of this.depositSessions.values()) {
       if (!s.linkToken || s.credited || s.status !== 'PENDING') continue;
+      const createdMs = new Date(s.createdAt).getTime();
+      if (Number.isFinite(createdMs) && now - createdMs > maxAgeMs) continue;
+      list.push(s);
+    }
+    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public listPendingDirectDepositSessions(maxAgeMs = 45 * 60_000): DepositSessionRecord[] {
+    const now = Date.now();
+    const list: DepositSessionRecord[] = [];
+    for (const s of this.depositSessions.values()) {
+      if (s.linkToken || !s.userId || s.credited || s.status !== 'PENDING') continue;
+      const createdMs = new Date(s.createdAt).getTime();
+      if (Number.isFinite(createdMs) && now - createdMs > maxAgeMs) continue;
+      list.push(s);
+    }
+    return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  public listPendingPayoutSessions(maxAgeMs = 90 * 60_000): PayoutSessionRecord[] {
+    const now = Date.now();
+    const list: PayoutSessionRecord[] = [];
+    for (const s of this.payoutSessions.values()) {
+      if (!s.userId || s.settled || s.status !== 'PENDING') continue;
       const createdMs = new Date(s.createdAt).getTime();
       if (Number.isFinite(createdMs) && now - createdMs > maxAgeMs) continue;
       list.push(s);

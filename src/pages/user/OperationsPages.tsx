@@ -26,11 +26,21 @@ import {
 } from 'lucide-react';
 import {
   DEFAULT_CORRIDORS,
-  DEFAULT_COUNTRIES,
   PAYMENT_METHODS,
-  calculateCorridorFee,
   formatMoney,
 } from '../../data/catalog.ts';
+import {
+  CURRENCY_METADATA,
+  MARKET_FALLBACK_USD_RATES,
+  calculateMultiCurrencyTransferQuote,
+  formatExchangeRate,
+  getAvailableMethodsForCountry,
+  getCountryByCode,
+  getCurrencyMeta,
+  isValidInternationalPhone,
+  mergeCountriesWithDefaults,
+  normalizeInternationalPhone,
+} from '../../lib/fx.ts';
 import { useAuth } from '../../context/AuthContext.tsx';
 import { authFetch, db, handleFirestoreError, OperationType } from '../../lib/firebase.ts';
 import {
@@ -48,8 +58,12 @@ import {
   calculateEffectiveWithdrawalSummary,
   getUnverifiedKycWithdrawalStatus,
   lookupBridgeRecipient,
-  resolveP2PRate,
 } from '../../lib/p2p.ts';
+import {
+  getMinDepositAmount,
+  getMinWithdrawalAmount,
+  validateMinimumFcfaAmount,
+} from '../../lib/fees.ts';
 import { downloadTransactionReceiptPdf } from '../../lib/receiptPdf.ts';
 import { notifyTelegramEvent } from '../../lib/telegram.ts';
 import { OtpModal } from '../../components/OtpModal.tsx';
@@ -67,6 +81,7 @@ import {
 import type {
   Beneficiary,
   CorridorConfig,
+  CountryConfig,
   DebtRecord,
   PublicPayProfile,
   TransactionRecord,
@@ -76,6 +91,7 @@ interface OperationsPagesProps {
   mode: 'deposit' | 'send-money' | 'withdraw';
   beneficiaries: Beneficiary[];
   corridors: CorridorConfig[];
+  countries?: CountryConfig[];
   debts?: DebtRecord[];
   transactions?: TransactionRecord[];
   onNavigate: (path: string) => void;
@@ -85,13 +101,28 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
   mode,
   beneficiaries,
   corridors,
+  countries = [],
   debts = [],
   transactions = [],
   onNavigate,
 }) => {
   const { profile, wallet, systemSettings } = useAuth();
-  const primaryCurrency = wallet?.primaryCurrency || 'XAF';
+  const allCountries = useMemo(() => mergeCountriesWithDefaults(countries), [countries]);
+  const userCountryConfig = useMemo(
+    () => getCountryByCode(profile?.country, countries),
+    [profile?.country, countries],
+  );
+  const primaryCurrency = wallet?.primaryCurrency || profile?.currency || userCountryConfig.currencyCode || 'XAF';
   const activeCorridors = corridors.length > 0 ? corridors : DEFAULT_CORRIDORS;
+
+  const depositMethods = useMemo(
+    () => getAvailableMethodsForCountry(userCountryConfig.code, 'DEPOSIT', countries),
+    [userCountryConfig.code, countries],
+  );
+  const withdrawalMethods = useMemo(
+    () => getAvailableMethodsForCountry(userCountryConfig.code, 'WITHDRAWAL', countries),
+    [userCountryConfig.code, countries],
+  );
 
   const [amount, setAmount] = useState('25000');
   const [currency, setCurrency] = useState(primaryCurrency);
@@ -100,6 +131,15 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
   const [phoneInput, setPhoneInput] = useState(
     profile?.phone && profile.phone !== '+237600000000' ? profile.phone : '',
   );
+  const [liveFx, setLiveFx] = useState<{
+    rates: Record<string, number>;
+    source: string;
+    fetchedAt: string;
+  }>({
+    rates: MARKET_FALLBACK_USD_RATES,
+    source: 'BRIDGE_MARKET_FX',
+    fetchedAt: new Date().toISOString(),
+  });
   const [depositSearch, setDepositSearch] = useState('');
   const [depositStatusFilter, setDepositStatusFilter] = useState<'ALL' | 'COMPLETED' | 'PENDING' | 'FAILED'>('ALL');
   const [infoNotice, setInfoNotice] = useState<string | null>(null);
@@ -138,6 +178,8 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
     amount: number;
     fee: number;
     providerFee?: number;
+    commissionRate?: number;
+    commissionSource?: string;
     currency: string;
     method: string;
     idempotencyKey: string;
@@ -192,14 +234,73 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
   const [pendingAction, setPendingAction] = useState<(() => Promise<void>) | null>(null);
 
   useEffect(() => {
-    if (mode === 'send-money' && window.location.search.includes('scan=1')) {
+    setCurrency(primaryCurrency);
+  }, [primaryCurrency]);
+
+  useEffect(() => {
+    if (profile?.phone && profile.phone !== '+237600000000' && !phoneInput) {
+      setPhoneInput(profile.phone);
+    }
+  }, [profile?.phone]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (mode === 'send-money' && params.get('scan') === '1') {
       setSendTab('p2p');
       setQrScannerOpen(true);
     }
-    if (mode === 'withdraw') {
-      setMethod((prev) => (prev === 'MTN_MOMO' || prev === 'ORANGE_MONEY' ? prev : 'MTN_MOMO'));
+    if (mode === 'send-money') {
+      const preselectedBen = params.get('beneficiary');
+      if (preselectedBen) {
+        const match = beneficiaries.find((b) => b.id === preselectedBen);
+        if (match) {
+          setSendTab('corridor');
+          setSelectedBeneficiaryId(match.id);
+          setDestCountry(match.country || 'CI');
+        }
+      }
     }
     setError(null);
+  }, [mode, beneficiaries]);
+
+  const corridorReceiveMethods = useMemo(
+    () => getAvailableMethodsForCountry(destCountry, 'RECEIVE', countries),
+    [destCountry, countries],
+  );
+
+  // Keep selected payment method strictly within the allowed methods for the active country & operation
+  useEffect(() => {
+    const allowed =
+      mode === 'deposit'
+        ? depositMethods
+        : mode === 'withdraw'
+          ? withdrawalMethods
+          : corridorReceiveMethods;
+    if (allowed.length > 0 && !allowed.some((m) => m.id === method)) {
+      setMethod(allowed[0].id);
+    }
+  }, [mode, depositMethods, withdrawalMethods, corridorReceiveMethods, method]);
+
+  // Fetch live multi-currency FX rates from BRIDGE server
+  useEffect(() => {
+    let active = true;
+    fetch('/api/fx/rates')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && data.rates && typeof data.rates === 'object') {
+          setLiveFx({
+            rates: { ...MARKET_FALLBACK_USD_RATES, ...data.rates },
+            source: String(data.source || 'BRIDGE_LIVE_FX'),
+            fetchedAt: String(data.lastUpdatedAt || data.fetchedAt || new Date().toISOString()),
+          });
+        }
+      })
+      .catch(() => {
+        // Fallback rates already initialized
+      });
+    return () => {
+      active = false;
+    };
   }, [mode]);
 
   useEffect(() => {
@@ -284,29 +385,99 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
 
   const isBridgePayLiveReady = Boolean(providerStatus?.bridgePay?.liveReady);
 
-  // Deposit calculation: provider API fees are absorbed by the platform; only active debt is deducted
+  const minDepositAmount = useMemo(() => {
+    if (currency === 'XAF' || currency === 'XOF') {
+      return Math.max(getMinDepositAmount(systemSettings), userCountryConfig.minDeposit || 500);
+    }
+    return Math.max(1, userCountryConfig.minDeposit || 1);
+  }, [currency, systemSettings, userCountryConfig.minDeposit]);
+
+  const minWithdrawalAmount = useMemo(() => {
+    if (primaryCurrency === 'XAF' || primaryCurrency === 'XOF') {
+      return Math.max(getMinWithdrawalAmount(systemSettings), userCountryConfig.minWithdrawal || 500);
+    }
+    return Math.max(1, userCountryConfig.minWithdrawal || 1);
+  }, [primaryCurrency, systemSettings, userCountryConfig.minWithdrawal]);
+
+  const allowedDepositCurrencies = useMemo(() => {
+    const set = new Set<string>([primaryCurrency, userCountryConfig.currencyCode]);
+    for (const c of userCountryConfig.allowedCurrencies || []) {
+      set.add(c.toUpperCase());
+    }
+    return Array.from(set).filter(Boolean);
+  }, [primaryCurrency, userCountryConfig]);
+
+  // Deposit calculation: optional BRIDGE deposit fee (strictly separate from aggregator providerFee) + active debt recovery
   const depositCalc = useMemo(
-    () => calculateEffectiveDepositSummary(numericAmount, profile, systemSettings, openDebtsTotal),
-    [numericAmount, profile, systemSettings, openDebtsTotal],
+    () => calculateEffectiveDepositSummary(numericAmount, profile, systemSettings, openDebtsTotal, method),
+    [numericAmount, profile, systemSettings, openDebtsTotal, method],
   );
 
-  // P2P transfer calculation: platform absorbs fees (0 charged to the client)
-  const p2pFeePercent = 0;
+  // P2P transfer calculation using exact live FX engine (platform absorbs fees: 0 charged to the client)
   const p2pFee = 0;
-  const p2pRate = p2pRecipient
-    ? resolveP2PRate(primaryCurrency, p2pRecipient.primaryCurrency || primaryCurrency)
-    : 1;
-  const p2pNetReceived = Math.round(numericAmount * p2pRate * 100) / 100;
+  const p2pTargetCurrency = p2pRecipient?.primaryCurrency || primaryCurrency;
+  const p2pQuote = useMemo(
+    () =>
+      calculateMultiCurrencyTransferQuote({
+        amount: numericAmount,
+        fromCountry: userCountryConfig.code,
+        toCountry: p2pRecipient?.country || userCountryConfig.code,
+        fromCurrency: primaryCurrency,
+        toCurrency: p2pTargetCurrency,
+        feePercent: 0,
+        fixedFee: 0,
+        usdRates: liveFx.rates,
+        rateSource: liveFx.source,
+        rateTimestamp: liveFx.fetchedAt,
+      }),
+    [
+      numericAmount,
+      userCountryConfig.code,
+      p2pRecipient?.country,
+      primaryCurrency,
+      p2pTargetCurrency,
+      liveFx,
+    ],
+  );
+  const p2pRate = p2pQuote.exchangeRate;
+  const p2pNetReceived = p2pQuote.convertedAmount;
 
-  // Corridor calculation
-  const fromCountry = profile?.country || 'CM';
+  // Corridor calculation using exact live FX engine
+  const fromCountry = userCountryConfig.code;
+  const targetCountryObj = useMemo(
+    () => getCountryByCode(destCountry, countries),
+    [destCountry, countries],
+  );
   const matchedCorridor =
     activeCorridors.find((c) => c.fromCountry === fromCountry && c.toCountry === destCountry) ||
-    activeCorridors.find((c) => c.toCountry === destCountry);
-  const transferCalc = calculateCorridorFee(numericAmount, matchedCorridor);
-  const targetCountryObj = DEFAULT_COUNTRIES.find((c) => c.code === destCountry) || DEFAULT_COUNTRIES[1];
+    activeCorridors.find((c) => c.fromCurrency === primaryCurrency && c.toCurrency === targetCountryObj.currencyCode) ||
+    null;
+  const corridorQuote = useMemo(
+    () =>
+      calculateMultiCurrencyTransferQuote({
+        amount: numericAmount,
+        fromCountry,
+        toCountry: targetCountryObj.code,
+        fromCurrency: primaryCurrency,
+        toCurrency: targetCountryObj.currencyCode,
+        feePercent: matchedCorridor?.percentFee ?? 0,
+        fixedFee: matchedCorridor?.fixedFee ?? 0,
+        usdRates: liveFx.rates,
+        corridor: matchedCorridor,
+        rateSource: liveFx.source,
+        rateTimestamp: liveFx.fetchedAt,
+      }),
+    [numericAmount, fromCountry, targetCountryObj, primaryCurrency, matchedCorridor, liveFx],
+  );
+  const transferCalc = {
+    fee: corridorQuote.fee,
+    rate: corridorQuote.exchangeRate,
+    netReceived: corridorQuote.convertedAmount,
+    rateSource: corridorQuote.rateSource,
+    rateTimestamp: corridorQuote.rateTimestamp,
+  };
 
-  // Withdrawal fee calculation: custom client % -> global % -> 1.5%
+  // Withdrawal commission calculation: per-user custom/exempt -> global % (default 7%) -> disabled
   const withdrawCalc = useMemo(
     () => calculateEffectiveWithdrawalSummary(numericAmount, profile, systemSettings),
     [numericAmount, profile, systemSettings],
@@ -361,8 +532,17 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
   const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
-    if (numericAmount <= 0) {
-      setError('Veuillez saisir un montant positif.');
+    const minCheck = validateMinimumFcfaAmount(numericAmount, currency, 'DEPOSIT', systemSettings);
+    if (!minCheck.valid) {
+      setError(minCheck.error || `Le montant minimum de dépôt est de ${minDepositAmount} ${currency}.`);
+      return;
+    }
+    if (numericAmount < minDepositAmount) {
+      setError(`Le montant minimum de dépôt pour ${userCountryConfig.name} est de ${formatMoney(minDepositAmount, currency)}.`);
+      return;
+    }
+    if (userCountryConfig.maxDeposit && numericAmount > userCountryConfig.maxDeposit) {
+      setError(`Le montant maximum par dépôt pour ${userCountryConfig.name} est de ${formatMoney(userCountryConfig.maxDeposit, currency)}.`);
       return;
     }
 
@@ -400,8 +580,10 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           provider: resolvedProvider,
           mode: (initData.mode === 'LIVE' ? 'LIVE' : 'TEST') as 'LIVE' | 'TEST',
           amount: numericAmount,
-          fee: 0,
+          fee: depositCalc.bridgeFee,
           providerFee: depositCalc.providerFee,
+          commissionRate: depositCalc.feePercent,
+          commissionSource: depositCalc.source,
           currency,
           method,
           idempotencyKey: `bridgepay_${refStr}`,
@@ -422,13 +604,16 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
       const tx = await executeDeposit({
         profile,
         amount: numericAmount,
-        fee: 0,
+        fee: depositCalc.bridgeFee,
         providerFee: depositCalc.providerFee,
+        commissionRate: depositCalc.feePercent,
+        commissionSource: depositCalc.source,
         currency,
         method,
         providerReference: initData.providerReference,
         idempotencyKey,
         adminTreasuryUid: systemSettings?.adminTreasuryUid,
+        systemSettings,
       });
       setCompletedMode(initData.mode === 'LIVE' ? 'LIVE' : 'TEST');
       setCompletedTx(tx);
@@ -457,13 +642,31 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
       if (!res.ok) throw new Error(verifyData.error || 'Échec de vérification du paiement.');
 
       if (verifyData.alreadyCredited) {
+        const settledMatch = transactions.find(
+          (t) =>
+            t.type === 'DEPOSIT' &&
+            (t.providerReference === pendingCheckout.providerReference ||
+              t.idempotencyKey === pendingCheckout.idempotencyKey ||
+              (t.method && t.method.includes(pendingCheckout.providerReference))),
+        );
+        const verifiedMode =
+          verifyData.mode === 'LIVE' || pendingCheckout.mode === 'LIVE' ? 'LIVE' : 'TEST';
         setPendingCheckout(null);
         try {
           sessionStorage.removeItem('brige_pending_checkout');
         } catch {
           // Ignore storage failure
         }
-        setError('Ce paiement a déjà été vérifié et crédité (double crédit bloqué).');
+        setError(null);
+        if (settledMatch) {
+          setCompletedMode(verifiedMode);
+          setCompletedTx(settledMatch);
+          setInfoNotice(null);
+        } else {
+          setInfoNotice(
+            `Dépôt de ${formatMoney(pendingCheckout.amount, pendingCheckout.currency)} confirmé et crédité automatiquement sur votre portefeuille BRIDGE.`,
+          );
+        }
         return;
       }
 
@@ -496,13 +699,16 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
       const tx = await executeDeposit({
         profile,
         amount: pendingCheckout.amount,
-        fee: 0,
-        providerFee: pendingCheckout.providerFee ?? pendingCheckout.fee,
+        fee: pendingCheckout.fee,
+        providerFee: pendingCheckout.providerFee ?? 0,
+        commissionRate: pendingCheckout.commissionRate,
+        commissionSource: pendingCheckout.commissionSource,
         currency: pendingCheckout.currency,
         method: pendingCheckout.method,
         providerReference: pendingCheckout.providerReference,
         idempotencyKey: pendingCheckout.idempotencyKey,
         adminTreasuryUid: systemSettings?.adminTreasuryUid,
+        systemSettings,
       });
 
       await authFetch('/api/payments/confirm-credit', {
@@ -584,13 +790,31 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
 
         if (verifyData.alreadyCredited) {
           window.clearInterval(timer);
+          const settledMatch = transactions.find(
+            (t) =>
+              t.type === 'DEPOSIT' &&
+              (t.providerReference === pendingCheckout.providerReference ||
+                t.idempotencyKey === pendingCheckout.idempotencyKey ||
+                (t.method && t.method.includes(pendingCheckout.providerReference))),
+          );
+          const verifiedMode =
+            verifyData.mode === 'LIVE' || pendingCheckout.mode === 'LIVE' ? 'LIVE' : 'TEST';
           setPendingCheckout(null);
           try {
             sessionStorage.removeItem('brige_pending_checkout');
           } catch {
             // Ignore
           }
-          setError('Ce paiement a déjà été vérifié et crédité.');
+          setError(null);
+          if (settledMatch) {
+            setCompletedMode(verifiedMode);
+            setCompletedTx(settledMatch);
+            setInfoNotice(null);
+          } else {
+            setInfoNotice(
+              `Dépôt de ${formatMoney(pendingCheckout.amount, pendingCheckout.currency)} confirmé et crédité automatiquement sur votre portefeuille BRIDGE.`,
+            );
+          }
           return;
         }
 
@@ -616,13 +840,16 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
             const tx = await executeDeposit({
               profile,
               amount: pendingCheckout.amount,
-              fee: 0,
-              providerFee: pendingCheckout.providerFee ?? pendingCheckout.fee,
+              fee: pendingCheckout.fee,
+              providerFee: pendingCheckout.providerFee ?? 0,
+              commissionRate: pendingCheckout.commissionRate,
+              commissionSource: pendingCheckout.commissionSource,
               currency: pendingCheckout.currency,
               method: pendingCheckout.method,
               providerReference: pendingCheckout.providerReference,
               idempotencyKey: pendingCheckout.idempotencyKey,
               adminTreasuryUid: systemSettings?.adminTreasuryUid,
+              systemSettings,
             });
             await authFetch('/api/payments/confirm-credit', {
               method: 'POST',
@@ -671,6 +898,38 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
     setError(null);
     setCompletedTx(null);
     try {
+      // Request authoritative server FX quote before debiting/crediting wallets
+      let authoritativeRate = p2pQuote.exchangeRate;
+      let authoritativeTargetAmount = p2pQuote.convertedAmount;
+      let authoritativeSource = p2pQuote.rateSource;
+      let authoritativeTimestamp = p2pQuote.rateTimestamp;
+
+      try {
+        const quoteRes = await authFetch('/api/fx/quote', {
+          method: 'POST',
+          body: JSON.stringify({
+            amount: numericAmount,
+            fromCountry: userCountryConfig.code,
+            toCountry: p2pRecipient.country || userCountryConfig.code,
+            fromCurrency: primaryCurrency,
+            toCurrency: p2pTargetCurrency,
+            feePercent: 0,
+            fixedFee: 0,
+          }),
+        });
+        if (quoteRes.ok) {
+          const serverQuote = await quoteRes.json();
+          if (typeof serverQuote.exchangeRate === 'number' && serverQuote.exchangeRate > 0) {
+            authoritativeRate = serverQuote.exchangeRate;
+            authoritativeTargetAmount = serverQuote.convertedAmount;
+            authoritativeSource = serverQuote.rateSource || authoritativeSource;
+            authoritativeTimestamp = serverQuote.rateTimestamp || authoritativeTimestamp;
+          }
+        }
+      } catch {
+        // Fallback to live client-fetched FX quote
+      }
+
       const idempotencyKey = `p2p_${profile.uid}_${p2pRecipient.uid}_${Date.now()}`;
       const tx = await executeP2PTransfer({
         senderProfile: profile,
@@ -678,6 +937,10 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         amount: numericAmount,
         feePercent: 0,
         currency: primaryCurrency,
+        exchangeRate: authoritativeRate,
+        targetAmount: authoritativeTargetAmount,
+        fxSource: authoritativeSource,
+        fxRateTimestamp: authoritativeTimestamp,
         methodLabel: `BRIDGE P2P (${p2pRecipient.payCode})`,
         adminTreasuryUid: systemSettings?.adminTreasuryUid,
         idempotencyKey,
@@ -693,7 +956,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         method: `P2P (${p2pRecipient.payCode})`,
         status: tx.status,
         recipientUserId: p2pRecipient.uid,
-        details: `Vers : ${p2pRecipient.displayName}`,
+        details: `Vers : ${p2pRecipient.displayName} (${formatMoney(authoritativeTargetAmount, p2pTargetCurrency)} @ ${formatExchangeRate(authoritativeRate)})`,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors du transfert P2P.');
@@ -714,10 +977,45 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         : recipientManual.trim();
       const recipientAccount = chosenBeneficiary?.receptionAccount || recipientManual.trim();
 
+      // Request authoritative server FX quote for international corridor
+      let authoritativeRate = transferCalc.rate;
+      let authoritativeNetReceived = transferCalc.netReceived;
+      let authoritativeFee = transferCalc.fee;
+      let authoritativeSource = transferCalc.rateSource;
+      let authoritativeTimestamp = transferCalc.rateTimestamp;
+
+      try {
+        const quoteRes = await authFetch('/api/fx/quote', {
+          method: 'POST',
+          body: JSON.stringify({
+            amount: numericAmount,
+            fromCountry,
+            toCountry: targetCountryObj.code,
+            fromCurrency: primaryCurrency,
+            toCurrency: targetCountryObj.currencyCode,
+            feePercent: matchedCorridor?.percentFee ?? 0,
+            fixedFee: matchedCorridor?.fixedFee ?? 0,
+          }),
+        });
+        if (quoteRes.ok) {
+          const serverQuote = await quoteRes.json();
+          if (typeof serverQuote.exchangeRate === 'number' && serverQuote.exchangeRate > 0) {
+            authoritativeRate = serverQuote.exchangeRate;
+            authoritativeNetReceived = serverQuote.convertedAmount;
+            authoritativeFee = serverQuote.fee ?? authoritativeFee;
+            authoritativeSource = serverQuote.rateSource || authoritativeSource;
+            authoritativeTimestamp = serverQuote.rateTimestamp || authoritativeTimestamp;
+          }
+        }
+      } catch {
+        // Fallback to live client-fetched FX quote
+      }
+
+      const usdRateForSource = liveFx.rates[primaryCurrency] || MARKET_FALLBACK_USD_RATES[primaryCurrency] || 600;
       const riskRes = await authFetch('/api/risk/evaluate', {
         method: 'POST',
         body: JSON.stringify({
-          amountUsdEquivalent: numericAmount / 600,
+          amountUsdEquivalent: numericAmount / usdRateForSource,
           kycLevel: profile.kycLevel,
           operationType: 'TRANSFER',
         }),
@@ -735,7 +1033,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
             provider,
             reference: `TRF-${Date.now()}`,
             idempotencyKey,
-            amount: transferCalc.netReceived,
+            amount: authoritativeNetReceived,
             currency: targetCountryObj.currencyCode,
             recipientAccount,
             recipientName,
@@ -755,11 +1053,13 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         profile,
         amount: numericAmount,
         fee: 0,
-        providerFee: transferCalc.fee,
+        providerFee: authoritativeFee,
         currency: primaryCurrency,
-        targetAmount: transferCalc.netReceived,
+        targetAmount: authoritativeNetReceived,
         targetCurrency: targetCountryObj.currencyCode,
-        exchangeRate: transferCalc.rate,
+        exchangeRate: authoritativeRate,
+        fxSource: authoritativeSource,
+        fxRateTimestamp: authoritativeTimestamp,
         recipientName,
         countryTo: destCountry,
         method,
@@ -778,7 +1078,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         method,
         country: destCountry,
         status: tx.status,
-        details: `Bénéficiaire : ${recipientName}`,
+        details: `Bénéficiaire : ${recipientName} (${formatMoney(authoritativeNetReceived, targetCountryObj.currencyCode)} @ ${formatExchangeRate(authoritativeRate)})`,
       });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors du transfert.');
@@ -876,9 +1176,36 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
       }
 
       if (verifyData.alreadySettled) {
+        const settledMatch = transactions.find(
+          (t) =>
+            t.id === pendingPayout.txId ||
+            (t.providerReference && t.providerReference === pendingPayout.providerReference),
+        );
+        const verifiedMode =
+          verifyData.mode === 'LIVE' || pendingPayout.mode === 'LIVE' ? 'LIVE' : 'TEST';
         clearPendingPayout();
-        if (!silent) {
-          setError(verifyData.message || 'Ce retrait a déjà été finalisé.');
+        if (settledMatch?.status === 'FAILED' || verifyData.status === 'FAILED') {
+          const reason = String(
+            verifyData.failureReason || verifyData.message || 'Transfert rejeté par le réseau Mobile Money',
+          );
+          setFailedWithdrawal({
+            reference: pendingPayout.reference,
+            amount: pendingPayout.amount,
+            currency: pendingPayout.currency,
+            reason,
+          });
+          setError(`Retrait échoué : ${reason}. Le montant réservé a été recrédité sur votre solde disponible.`);
+        } else if (settledMatch) {
+          setFailedWithdrawal(null);
+          setError(null);
+          setCompletedMode(verifiedMode);
+          setCompletedTx(settledMatch);
+        } else {
+          setFailedWithdrawal(null);
+          setError(null);
+          setInfoNotice(
+            `Retrait ${pendingPayout.reference} confirmé et transféré automatiquement (${formatMoney(pendingPayout.netAmount, pendingPayout.currency)} net).`,
+          );
         }
         return;
       }
@@ -889,6 +1216,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           profile,
           systemSettings,
           txId: pendingPayout.txId,
+          providerReference: pendingPayout.providerReference,
         });
         await authFetch('/api/payments/payout/confirm-settlement', {
           method: 'POST',
@@ -915,6 +1243,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           profile,
           txId: pendingPayout.txId,
           failureReason: reason,
+          providerReference: pendingPayout.providerReference,
         });
         await authFetch('/api/payments/payout/confirm-settlement', {
           method: 'POST',
@@ -972,11 +1301,13 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
     if (!profile) return;
     setLoading(true);
     setError(null);
+    setInfoNotice(null);
     setCompletedTx(null);
     setFailedWithdrawal(null);
 
     const targetAccount = (chosenBeneficiary?.receptionAccount || phoneInput).trim();
-    const operatorLabel = method === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN Mobile Money';
+    const selectedMethodDef = withdrawalMethods.find((m) => m.id === method);
+    const operatorLabel = selectedMethodDef?.label || method;
     const recipientName = chosenBeneficiary
       ? `${chosenBeneficiary.firstName} ${chosenBeneficiary.lastName} (${chosenBeneficiary.receptionAccount})`
       : `${profile.firstName} ${profile.lastName} (${targetAccount})`;
@@ -985,10 +1316,11 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
 
     let reservedTx: TransactionRecord | null = null;
     try {
+      const usdRateForWithdraw = liveFx.rates[primaryCurrency] || MARKET_FALLBACK_USD_RATES[primaryCurrency] || 600;
       const riskRes = await authFetch('/api/risk/evaluate', {
         method: 'POST',
         body: JSON.stringify({
-          amountUsdEquivalent: numericAmount / 600,
+          amountUsdEquivalent: numericAmount / usdRateForWithdraw,
           kycLevel: profile.kycLevel,
           operationType: 'WITHDRAWAL',
         }),
@@ -1001,8 +1333,11 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         profile,
         systemSettings,
         amount: numericAmount,
-        fee: 0,
-        providerFee: withdrawCalc.platformFee,
+        fee: withdrawCalc.fee,
+        providerFee: withdrawCalc.providerFee,
+        commissionRate: withdrawCalc.feePercent,
+        commissionSource: withdrawCalc.source,
+        adminTreasuryUid: systemSettings?.adminTreasuryUid,
         currency: primaryCurrency,
         recipientName,
         method: operatorLabel,
@@ -1018,7 +1353,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         return;
       }
 
-      // Step 2: Execute background Mobile Money payout on BRIDGE server
+      // Step 2: Execute automated Mobile Money payout on BRIDGE server
       const payRes = await authFetch('/api/payments/payout', {
         method: 'POST',
         body: JSON.stringify({
@@ -1026,6 +1361,8 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           reference: merchantReference,
           idempotencyKey,
           amount: withdrawCalc.netPayout,
+          requestedAmount: numericAmount,
+          firestoreTxId: reservedTx.id,
           currency: primaryCurrency,
           recipientAccount: targetAccount,
           recipientName,
@@ -1054,12 +1391,27 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           });
           const verifyData = await verifyRes.json();
 
+          if (verifyRes.ok && verifyData.alreadySettled) {
+            if (verifyData.status === 'FAILED') {
+              throw new Error(String(verifyData.failureReason || verifyData.message || 'Transfert refusé'));
+            }
+            setCompletedMode(opMode);
+            setCompletedTx({
+              ...reservedTx,
+              status: 'COMPLETED',
+              providerReference: providerRef,
+              updatedAt: new Date().toISOString(),
+            });
+            return;
+          }
+
           if (verifyRes.ok && verifyData.verified && verifyData.settlementAuthorized) {
             lockClaimed = true;
             const settledTx = await finalizeWithdrawalSuccess({
               profile,
               systemSettings,
               txId: reservedTx.id,
+              providerReference: providerRef,
             });
             await authFetch('/api/payments/payout/confirm-settlement', {
               method: 'POST',
@@ -1081,6 +1433,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
               profile,
               txId: reservedTx.id,
               failureReason: failReason,
+              providerReference: providerRef,
             });
             await authFetch('/api/payments/payout/confirm-settlement', {
               method: 'POST',
@@ -1148,6 +1501,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
   const handleWithdrawSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoNotice(null);
     setFailedWithdrawal(null);
     if (isGlobalWithdrawBlocked) {
       setError(globalWithdrawBlockedMessage);
@@ -1169,73 +1523,127 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
       );
       return;
     }
-    if (numericAmount <= 0) {
-      setError('Veuillez saisir un montant valide.');
+    const minCheck = validateMinimumFcfaAmount(
+      numericAmount,
+      primaryCurrency,
+      'WITHDRAWAL',
+      systemSettings,
+    );
+    if (!minCheck.valid) {
+      setError(minCheck.error || `Le montant minimum de retrait est de ${formatMoney(minWithdrawalAmount, primaryCurrency)}.`);
+      return;
+    }
+    if (numericAmount < minWithdrawalAmount) {
+      setError(`Le montant minimum de retrait pour ${userCountryConfig.name} est de ${formatMoney(minWithdrawalAmount, primaryCurrency)}.`);
+      return;
+    }
+    if (userCountryConfig.maxWithdrawal && numericAmount > userCountryConfig.maxWithdrawal) {
+      setError(`Le montant maximum par retrait pour ${userCountryConfig.name} est de ${formatMoney(userCountryConfig.maxWithdrawal, primaryCurrency)}.`);
       return;
     }
     if ((wallet?.availableBalance || 0) < numericAmount) {
       setError('Solde disponible insuffisant pour effectuer ce retrait.');
       return;
     }
-    if (method !== 'MTN_MOMO' && method !== 'ORANGE_MONEY') {
-      setError('Veuillez sélectionner MTN Mobile Money ou Orange Money.');
+    if (!withdrawalMethods.some((m) => m.id === method)) {
+      setError(`Méthode de retrait non disponible pour ${userCountryConfig.name}.`);
       return;
     }
     const targetAccount = (chosenBeneficiary?.receptionAccount || phoneInput).trim();
-    if (!isValidCameroonMobileInput(targetAccount)) {
-      setError(
-        'Veuillez renseigner un numéro Mobile Money Cameroun valide (+237 65x, 66x, 67x, 68x, 69x ou 62x).',
-      );
-      return;
+    if (method === 'BANK_TRANSFER') {
+      if (targetAccount.length < 6) {
+        setError('Veuillez renseigner un numéro de compte bancaire / IBAN valide.');
+        return;
+      }
+    } else if (userCountryConfig.code === 'CM') {
+      if (!isValidCameroonMobileInput(targetAccount)) {
+        setError(
+          'Veuillez renseigner un numéro Mobile Money Cameroun valide (+237 65x, 66x, 67x, 68x, 69x ou 62x).',
+        );
+        return;
+      }
+    } else {
+      const normalized = normalizeInternationalPhone(targetAccount, userCountryConfig.code);
+      if (!isValidInternationalPhone(normalized, userCountryConfig.code)) {
+        setError(
+          `Veuillez renseigner un numéro valide pour ${userCountryConfig.name} (${userCountryConfig.dialCode}).`,
+        );
+        return;
+      }
     }
     setPendingAction(() => runWithdrawExecution);
     setOtpOpen(true);
   };
+
+  const depositFeeRuleBadge =
+    depositCalc.source === 'USER_CUSTOM'
+      ? 'Tarif personnalisé'
+      : depositCalc.source === 'USER_DISABLED'
+        ? 'Exonéré'
+        : depositCalc.source === 'METHOD'
+          ? 'Règle canal'
+          : depositCalc.feeEnabled
+            ? 'Tarif BRIDGE'
+            : 'Désactivés';
+
+  const withdrawCommissionBadge =
+    withdrawCalc.source === 'USER_CUSTOM'
+      ? 'Taux personnalisé'
+      : withdrawCalc.source === 'USER_DISABLED'
+        ? 'Exonéré'
+        : withdrawCalc.commissionEnabled
+          ? 'Commission BRIDGE'
+          : 'Désactivée';
 
   const headerMeta =
     mode === 'deposit'
       ? {
           icon: ArrowDownLeft,
           title: 'Déposer des fonds',
-          subtitle:
-            'Alimentez votre portefeuille BRIDGE sans frais : les frais prestataire API sont intégralement pris en charge par la plateforme.',
+          subtitle: `${userCountryConfig.name} (${primaryCurrency}) · Crédit automatique instantané · Minimum ${formatMoney(minDepositAmount, currency)}`,
           cumulLabel: 'Total déposé',
           cumulValue: formatMoney(wallet?.totalDeposited || 0, primaryCurrency),
-          estLabel: 'Frais client',
-          estValue: formatMoney(0, currency),
-          estSub:
-            depositCalc.debtDeducted > 0
-              ? `Pris en charge par BRIDGE · Dette : -${formatMoney(depositCalc.debtDeducted, currency)}`
-              : `Pris en charge par BRIDGE · Crédité : ${formatMoney(depositCalc.netCreditedToWallet, currency)}`,
+          estLabel: 'Frais BRIDGE',
+          estValue: depositCalc.feeEnabled
+            ? formatMoney(depositCalc.bridgeFee, currency)
+            : formatMoney(0, currency),
+          estSub: depositCalc.feeEnabled
+            ? `${depositCalc.feeMode === 'FIXED' ? `Fixe ${formatMoney(depositCalc.feeFixed, currency)}` : `${depositCalc.feePercent}%`} (${depositFeeRuleBadge}) · Crédité : ${formatMoney(depositCalc.netCreditedToWallet, currency)}`
+            : depositCalc.debtDeducted > 0
+              ? `Aucun frais BRIDGE · Dette : -${formatMoney(depositCalc.debtDeducted, currency)}`
+              : `Aucun frais BRIDGE · Crédité : ${formatMoney(depositCalc.netCreditedToWallet, currency)}`,
         }
       : mode === 'send-money'
         ? {
             icon: Send,
             title: 'Envoyer de l’argent',
             subtitle:
-              'Transferts instantanés entre utilisateurs BRIDGE et corridors internationaux sans frais client.',
+              'Transferts instantanés multi-devises entre utilisateurs BRIDGE et corridors internationaux avec taux réel transparent.',
             cumulLabel: 'Total envoyé',
             cumulValue: formatMoney(wallet?.totalSent || 0, primaryCurrency),
-            estLabel: sendTab === 'p2p' ? 'Net reçu par le destinataire' : 'Net reçu estimé',
+            estLabel: sendTab === 'p2p' ? 'Montant exact reçu' : 'Montant exact reçu',
             estValue:
               sendTab === 'p2p'
-                ? formatMoney(p2pNetReceived, p2pRecipient?.primaryCurrency || primaryCurrency)
+                ? formatMoney(p2pNetReceived, p2pTargetCurrency)
                 : formatMoney(transferCalc.netReceived, targetCountryObj.currencyCode),
             estSub:
               sendTab === 'p2p'
-                ? `Frais : ${formatMoney(0, primaryCurrency)} (pris en charge par BRIDGE)`
-                : `Frais : ${formatMoney(0, primaryCurrency)} (pris en charge par BRIDGE)`,
+                ? `Taux : 1 ${primaryCurrency} = ${formatExchangeRate(p2pRate)} ${p2pTargetCurrency} · Frais offerts`
+                : `Taux : 1 ${primaryCurrency} = ${formatExchangeRate(transferCalc.rate)} ${targetCountryObj.currencyCode} · Frais offerts`,
           }
         : {
             icon: ArrowUpRight,
             title: 'Retirer des fonds',
-            subtitle:
-              'Décaissement sécurisé vers Mobile Money ou banque sans frais client : les frais sont pris en charge par BRIDGE.',
+            subtitle: `${userCountryConfig.name} (${primaryCurrency}) · Retrait automatisé · Minimum ${formatMoney(minWithdrawalAmount, primaryCurrency)}${
+              withdrawCalc.commissionEnabled ? ` · Commission BRIDGE ${withdrawCalc.feePercent}%` : ''
+            }`,
             cumulLabel: 'Total retiré',
             cumulValue: formatMoney(wallet?.totalWithdrawn || 0, primaryCurrency),
-            estLabel: 'Montant net versé',
+            estLabel: 'Montant net envoyé',
             estValue: formatMoney(withdrawCalc.netPayout, primaryCurrency),
-            estSub: `Frais : ${formatMoney(0, primaryCurrency)} (pris en charge par BRIDGE)`,
+            estSub: withdrawCalc.commissionEnabled
+              ? `Commission BRIDGE : -${formatMoney(withdrawCalc.fee, primaryCurrency)} (${withdrawCalc.feePercent}%)`
+              : `Commission BRIDGE : ${formatMoney(0, primaryCurrency)} (${withdrawCommissionBadge})`,
           };
 
   const remainingAfterOp =
@@ -1250,12 +1658,12 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
       <DashboardPageHeader
         icon={headerMeta.icon}
         title={headerMeta.title}
-        subtitle={headerMeta.subtitle}
+        subtitle={`${headerMeta.subtitle} · Solde disponible : ${formatMoney(wallet?.availableBalance || 0, primaryCurrency)}`}
         actions={
           <button
             type="button"
             onClick={() => onNavigate('/app/transactions')}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-[#111829] night:bg-[#0A1122] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F7F8FC] dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1B2F52] bg-white dark:bg-[#0D1A30] night:bg-[#081226] text-[#061224] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F4F7FB] dark:hover:bg-slate-800 night:hover:bg-[#0E1C38] cursor-pointer"
           >
             <ListOrdered className="w-4 h-4" />
             <span>Historique</span>
@@ -1263,55 +1671,10 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         }
       />
 
-      <DashboardKpiStrip
-        items={[
-          {
-            label: `Solde disponible (${primaryCurrency})`,
-            value: formatMoney(wallet?.availableBalance || 0, primaryCurrency),
-            subtext:
-              openDebtsTotal > 0 ? (
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-600 text-white font-mono font-extrabold text-[10px]">
-                  Dette : -{formatMoney(openDebtsTotal, primaryCurrency)}
-                </span>
-              ) : (
-                'Disponible immédiatement'
-              ),
-            tone: 'blue',
-            icon: Wallet,
-          },
-          {
-            label: headerMeta.cumulLabel,
-            value: headerMeta.cumulValue,
-            subtext: 'Cumul validé sur le compte',
-            tone: 'emerald',
-            icon: TrendingUp,
-          },
-          {
-            label: headerMeta.estLabel,
-            value: headerMeta.estValue,
-            subtext: headerMeta.estSub,
-            tone: 'violet',
-            icon: Calculator,
-          },
-          {
-            label: `Solde en attente (${primaryCurrency})`,
-            value: formatMoney(wallet?.pendingBalance || 0, primaryCurrency),
-            subtext:
-              mode === 'withdraw'
-                ? kycWithdrawStatus.requiresKycVerification
-                  ? `Sans KYC : ${kycWithdrawStatus.used}/2 utilisé(s) · ${kycWithdrawStatus.remaining} restant(s)`
-                  : `KYC vérifié (${profile?.kycLevel ?? 0}/3) · Retraits illimités`
-                : `Niveau KYC ${profile?.kycLevel ?? 0}/3`,
-            tone: 'amber',
-            icon: Clock,
-          },
-        ]}
-      />
-
       {mode === 'withdraw' && isGlobalWithdrawBlocked && (
         <div
           role="alert"
-          className="bg-red-600 text-white rounded-[20px] p-5 shadow-sm flex items-center gap-3.5"
+          className="bg-red-600 text-white rounded-[24px] p-5 shadow-sm flex items-center gap-3.5"
         >
           <ShieldAlert className="w-6 h-6 shrink-0" />
           <div>
@@ -1380,7 +1743,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
             className={`px-4 py-2 text-xs font-bold rounded-xl shrink-0 cursor-pointer ${
               isKycWithdrawLimitReached
                 ? 'bg-red-600 hover:bg-red-700 text-white'
-                : 'bg-[#0B1F3A] dark:bg-[#1D63ED] hover:bg-[#1D63ED] text-white'
+                : 'bg-[#061224] dark:bg-[#1565FF] hover:bg-[#1565FF] text-white'
             }`}
           >
             {profile?.kycStatus === 'PENDING' ? 'Suivre mon KYC' : 'Vérifier mon KYC'}
@@ -1406,73 +1769,13 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
       )}
 
       {mode === 'deposit' && openDebtsTotal > 0 && (
-        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-2xl p-4 text-xs text-red-900 dark:text-red-200 flex items-start gap-2.5">
+        <div className="bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900/60 rounded-2xl p-3.5 text-xs text-red-900 dark:text-red-200 flex items-start gap-2.5">
           <AlertTriangle className="w-4 h-4 text-red-600 dark:text-red-400 shrink-0 mt-0.5" />
           <div>
             <span className="font-bold">
               Coupure automatique de dette ({formatMoney(openDebtsTotal, primaryCurrency)}) :
             </span>{' '}
             lors de votre dépôt (frais pris en charge par BRIDGE), le système prélèvera automatiquement votre dette et l’enverra sur le compte administrateur BRIDGE.
-          </div>
-        </div>
-      )}
-
-      {mode === 'deposit' && (
-        <div
-          className={`rounded-[20px] p-5 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
-            isBridgePayLiveReady
-              ? 'bg-gradient-to-r from-[#0B1F3A] via-[#0F2A52] to-[#173D77] text-white border-white/10 shadow-[0_8px_24px_rgba(11,31,58,0.12)] dark:shadow-none'
-              : 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200 dark:border-amber-900/60 text-amber-950 dark:text-amber-200'
-          }`}
-        >
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <ShieldCheck className={`w-4 h-4 shrink-0 ${isBridgePayLiveReady ? 'text-emerald-300' : 'text-amber-700 dark:text-amber-400'}`} />
-              <p className="font-display font-semibold text-sm tracking-tight">
-                BRIDGE PAY
-              </p>
-              <span
-                className={`text-xs font-medium ${
-                  isBridgePayLiveReady
-                    ? 'text-emerald-300'
-                    : 'text-amber-800 dark:text-amber-300'
-                }`}
-              >
-                ·{' '}
-                {isBridgePayLiveReady
-                  ? 'Mode LIVE · Mobile Money & Cartes'
-                  : providerStatus?.bridgePay?.env === 'LIVE'
-                    ? 'Configuration LIVE incomplète'
-                    : 'Mode Sandbox · Vérification serveur'}
-              </span>
-            </div>
-            <p className={`text-xs leading-relaxed max-w-2xl ${isBridgePayLiveReady ? 'text-blue-100/85' : 'opacity-90'}`}>
-              {isBridgePayLiveReady
-                ? 'Chaque dépôt génère une référence unique et est crédité automatiquement uniquement après confirmation serveur authentifiée. Frais pris en charge par BRIDGE.'
-                : 'Le crédit automatique reste strictement vérifié côté serveur avant toute mise à jour de votre solde.'}
-            </p>
-          </div>
-          <div className={`shrink-0 sm:text-right ${isBridgePayLiveReady ? 'text-white' : ''}`}>
-            <p className={`text-xs font-medium ${isBridgePayLiveReady ? 'text-blue-100/80' : 'opacity-75'}`}>
-              Solde disponible
-            </p>
-            <p className="mt-0.5 font-display text-lg sm:text-xl font-semibold tabular-nums">
-              <AnimatedMoney amount={wallet?.availableBalance || 0} currency={primaryCurrency} />
-            </p>
-          </div>
-        </div>
-      )}
-
-      {mode === 'withdraw' && payoutCapability && !payoutCapability.authorized && (
-        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-2xl p-4 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-          <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
-          <div>
-            <p className="font-bold">
-              Décaissement automatique Mobile Money en attente d’activation partenaire
-            </p>
-            <p className="mt-0.5">
-              Le transfert direct vers votre numéro Mobile Money nécessite l’activation du service de décaissement côté prestataire. Si un transfert ne peut pas aboutir, votre montant réservé est automatiquement libéré sur votre solde disponible.
-            </p>
           </div>
         </div>
       )}
@@ -1496,8 +1799,8 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
             />
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-[#1D63ED] bridge-pulse-soft" />
-                <h2 className="font-display font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#1565FF] bridge-pulse-soft" />
+                <h2 className="font-display font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                   {isDirectPush
                     ? 'Validation Mobile Money en cours'
                     : 'Session de paiement BRIDGE PAY prête'}
@@ -1529,7 +1832,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
               )}
             </p>
             {pendingCheckout.instructions && (
-              <p className="text-xs font-mono bg-white/80 dark:bg-slate-900/70 border border-blue-200 dark:border-blue-800 rounded-xl px-3 py-2 text-[#0B1F3A] dark:text-blue-200">
+              <p className="text-xs font-mono bg-white/80 dark:bg-slate-900/70 border border-blue-200 dark:border-blue-800 rounded-xl px-3 py-2 text-[#061224] dark:text-blue-200">
                 {pendingCheckout.instructions}
               </p>
             )}
@@ -1554,7 +1857,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                   href={pendingCheckout.checkoutUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 transition-colors"
+                  className="px-4 py-2 text-xs font-bold bg-[#1565FF] text-white rounded-full shadow-[0_6px_16px_rgba(21,101,255,0.22)] hover:bg-[#061224] dark:hover:bg-blue-500 transition-colors"
                 >
                   Ouvrir le paiement sécurisé
                 </a>
@@ -1584,8 +1887,8 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
         <div className="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 rounded-2xl p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <Clock className="w-5 h-5 text-[#1D63ED] dark:text-blue-400 shrink-0" />
-              <h2 className="font-display font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+              <Clock className="w-5 h-5 text-[#1565FF] dark:text-blue-400 shrink-0" />
+              <h2 className="font-display font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                 Traitement du retrait BRIDGE en cours
               </h2>
             </div>
@@ -1610,7 +1913,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
               type="button"
               onClick={() => handleVerifyPendingPayout(false)}
               disabled={payoutChecking}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 transition-colors cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-bold bg-[#1565FF] text-white rounded-full shadow-[0_6px_16px_rgba(21,101,255,0.22)] hover:bg-[#061224] dark:hover:bg-blue-500 transition-colors cursor-pointer disabled:opacity-50"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${payoutChecking ? 'animate-spin' : ''}`} />
               <span>{payoutChecking ? 'Vérification en cours...' : 'Actualiser le statut'}</span>
@@ -1618,7 +1921,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
             <button
               type="button"
               onClick={() => onNavigate(`/app/transactions/${pendingPayout.txId}`)}
-              className="px-3.5 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#0B1F3A] dark:text-slate-100 rounded-xl cursor-pointer"
+              className="px-3.5 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[#061224] dark:text-slate-100 rounded-xl cursor-pointer"
             >
               Voir l’opération
             </button>
@@ -1675,7 +1978,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
             <button
               type="button"
               onClick={() => downloadTransactionReceiptPdf(completedTx)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] text-white rounded-xl cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold bg-[#061224] dark:bg-[#1565FF] text-white rounded-full shadow-[0_6px_16px_rgba(21,101,255,0.22)] cursor-pointer"
             >
               <FileDown className="w-4 h-4" />
               Reçu PDF
@@ -1683,11 +1986,18 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
             <button
               type="button"
               onClick={() => onNavigate(`/app/transactions/${completedTx.id}`)}
-              className="px-3.5 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-800 night:bg-[#101A33] text-[#0B1F3A] dark:text-slate-100 rounded-xl cursor-pointer"
+              className="px-3.5 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 night:border-[#1E3354] bg-white dark:bg-slate-800 night:bg-[#0E1C38] text-[#061224] dark:text-slate-100 rounded-xl cursor-pointer"
             >
               Détails
             </button>
           </div>
+        </div>
+      )}
+
+      {infoNotice && !pendingCheckout && !completedTx && (
+        <div className="bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900/60 rounded-2xl p-4 flex items-start gap-3 text-xs text-emerald-900 dark:text-emerald-200 bridge-fade-up">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+          <p className="font-semibold">{infoNotice}</p>
         </div>
       )}
 
@@ -1696,51 +2006,64 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           {mode === 'deposit' && (
             <DashboardPanelCard
               title="Paramètres du dépôt"
-              subtitle="Renseignez le montant et le canal d’encaissement"
+              subtitle={`Pays : ${userCountryConfig.name} · Crédit automatique dès confirmation · Min. ${formatMoney(minDepositAmount, currency)}`}
             >
               <form onSubmit={handleDepositSubmit} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                      Montant
-                    </label>
+                    <div className="flex items-center justify-between gap-2 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">
+                        Montant
+                      </label>
+                      <span className="text-[11px] font-semibold text-[#1565FF] dark:text-blue-400">
+                        Min. {formatMoney(minDepositAmount, currency)}
+                      </span>
+                    </div>
                     <input
                       type="number"
-                      min={100}
+                      min={minDepositAmount}
                       required
                       value={amount}
                       onChange={(e) => setAmount(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                     />
+                    {numericAmount > 0 && numericAmount < minDepositAmount && (
+                      <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                        Le montant minimum de dépôt est de {formatMoney(minDepositAmount, currency)}.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                      Devise
+                      Devise ({userCountryConfig.name})
                     </label>
                     <select
                       value={currency}
                       onChange={(e) => setCurrency(e.target.value)}
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                     >
-                      <option value="XAF">XAF (CEMAC)</option>
-                      <option value="XOF">XOF (UEMOA)</option>
-                      <option value="NGN">NGN (Nigeria)</option>
-                      <option value="GHS">GHS (Ghana)</option>
-                      <option value="KES">KES (Kenya)</option>
+                      {allowedDepositCurrencies.map((code) => {
+                        const meta = CURRENCY_METADATA[code] || getCurrencyMeta(code);
+                        return (
+                          <option key={code} value={code}>
+                            {code} — {meta.name}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                    Méthode de dépôt
+                    Méthode de dépôt disponible ({userCountryConfig.name})
                   </label>
                   <select
                     value={method}
                     onChange={(e) => setMethod(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                    className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                   >
-                    {PAYMENT_METHODS.map((m) => (
+                    {depositMethods.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.label}
                       </option>
@@ -1750,17 +2073,17 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                    Numéro Mobile Money (Cameroun) ou référence émetteur
+                    Numéro Mobile Money ({userCountryConfig.name}) ou référence émetteur
                   </label>
                   <input
                     type="tel"
                     required
-                    placeholder="Ex: +237677123456 (MTN) ou +237699123456 (Orange)"
+                    placeholder={`Ex: ${userCountryConfig.dialCode}XXXXXXXX`}
                     value={phoneInput}
                     onChange={(e) => setPhoneInput(e.target.value)}
-                    className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                   />
-                  {(() => {
+                  {userCountryConfig.code === 'CM' && (() => {
                     const digits = phoneInput.replace(/[^\d]/g, '').replace(/^237/, '');
                     if (digits.length < 3 || !digits.startsWith('6')) return null;
                     const prefix = Number(digits.slice(0, 3));
@@ -1804,7 +2127,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="w-full py-3 text-sm font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer disabled:opacity-60"
+                  className="w-full py-3 text-sm font-semibold bg-[#1565FF] text-white rounded-full shadow-[0_8px_20px_rgba(21,101,255,0.24)] hover:bg-[#0D4FD6] transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {loading ? 'Initialisation sécurisée BRIDGE PAY...' : 'Lancer la recharge'}
                 </button>
@@ -1817,7 +2140,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
               title="Paramètres du transfert"
               subtitle="Envoyez à un autre utilisateur BRIDGE (bidirectionnel / QR Code) ou à l’international"
               rightAction={
-                <div className="inline-flex bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border border-slate-200/70 dark:border-slate-800 night:border-[#192847] p-1 rounded-[12px]">
+                <div className="inline-flex bg-[#F4F7FB] dark:bg-[#091426] night:bg-[#050C1B] border border-slate-200/70 dark:border-slate-800 night:border-[#152647] p-1 rounded-[12px]">
                   <button
                     type="button"
                     onClick={() => {
@@ -1826,7 +2149,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                     }}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[9px] transition-colors cursor-pointer ${
                       sendTab === 'p2p'
-                        ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
+                        ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1565FF] dark:text-blue-400 shadow-xs'
                         : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]'
                     }`}
                   >
@@ -1841,7 +2164,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                     }}
                     className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-[9px] transition-colors cursor-pointer ${
                       sendTab === 'corridor'
-                        ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1D63ED] dark:text-blue-400 shadow-xs'
+                        ? 'bg-white dark:bg-[#162038] night:bg-[#142243] text-[#1565FF] dark:text-blue-400 shadow-xs'
                         : 'text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]'
                     }`}
                   >
@@ -1854,15 +2177,15 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
               <form onSubmit={handleTransferSubmit} className="space-y-4">
                 {sendTab === 'p2p' ? (
                   <>
-                    <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/35 night:bg-[#101C38] border border-blue-100 dark:border-blue-900/50 night:border-[#1E2E4F] p-3.5 space-y-3">
+                    <div className="rounded-xl bg-blue-50/70 dark:bg-blue-950/35 night:bg-[#101C38] border border-blue-100 dark:border-blue-900/50 night:border-[#1B2F52] p-3.5 space-y-3">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                        <span className="text-xs font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                           Destinataire BRIDGE (bidirectionnel)
                         </span>
                         <button
                           type="button"
                           onClick={() => setQrScannerOpen(true)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#0B1F3A] dark:bg-[#1D63ED] hover:bg-[#1D63ED] dark:hover:bg-blue-500 text-white rounded-xl transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold bg-[#061224] dark:bg-[#1565FF] hover:bg-[#1565FF] dark:hover:bg-blue-500 text-white rounded-xl transition-colors cursor-pointer"
                         >
                           <ScanLine className="w-3.5 h-3.5" />
                           <span>Scanner un QR Code</span>
@@ -1875,13 +2198,13 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                           value={p2pQuery}
                           onChange={(e) => setP2pQuery(e.target.value)}
                           placeholder="E-mail, téléphone ou PayCode (ex: BRG-U-XXXXXX)"
-                          className="flex-1 px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-white dark:bg-slate-950 night:bg-[#070D1B] focus:border-[#1D63ED] focus:outline-none"
+                          className="flex-1 px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-white dark:bg-slate-950 night:bg-[#050C1B] focus:border-[#1565FF] focus:outline-none"
                         />
                         <button
                           type="button"
                           onClick={() => handleLookupP2PRecipient(p2pQuery)}
                           disabled={p2pSearching}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-bold bg-[#1565FF] text-white rounded-full shadow-[0_6px_16px_rgba(21,101,255,0.22)] hover:bg-[#061224] dark:hover:bg-blue-500 cursor-pointer"
                         >
                           <Search className="w-3.5 h-3.5" />
                           <span>{p2pSearching ? 'Recherche...' : 'Trouver'}</span>
@@ -1895,13 +2218,13 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                       )}
 
                       {p2pRecipient && (
-                        <div className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-emerald-200 dark:border-emerald-900/60 rounded-xl p-3">
+                        <div className="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 night:bg-[#081226] border border-emerald-200 dark:border-emerald-900/60 rounded-xl p-3">
                           <div className="flex items-center gap-3">
                             <span className="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
                               <UserCheck className="w-4 h-4" />
                             </span>
                             <div>
-                              <p className="text-sm font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                              <p className="text-sm font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                                 {p2pRecipient.displayName}
                               </p>
                               <p className="text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] font-mono">
@@ -1927,7 +2250,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                         required
                         value={amount}
                         onChange={(e) => setAmount(e.target.value)}
-                        className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                        className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                       />
                     </div>
                   </>
@@ -1941,11 +2264,11 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                         <select
                           value={destCountry}
                           onChange={(e) => setDestCountry(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                         >
-                          {DEFAULT_COUNTRIES.map((c) => (
+                          {allCountries.filter((c) => c.active).map((c) => (
                             <option key={c.code} value={c.code}>
-                              {c.name} ({c.currencyCode})
+                              {c.name} ({c.currencyCode} · {c.dialCode})
                             </option>
                           ))}
                         </select>
@@ -1957,7 +2280,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                         <select
                           value={selectedBeneficiaryId}
                           onChange={(e) => setSelectedBeneficiaryId(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                         >
                           <option value="">-- Saisie manuelle --</option>
                           {beneficiaries.map((b) => (
@@ -1972,15 +2295,15 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                     {!selectedBeneficiaryId && (
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                          Nom et numéro du destinataire
+                          Nom et numéro du destinataire ({targetCountryObj.name})
                         </label>
                         <input
                           type="text"
                           required
                           value={recipientManual}
                           onChange={(e) => setRecipientManual(e.target.value)}
-                          placeholder="Ex: Kouassi Jean · +225 07 00 00 00"
-                          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                          placeholder={`Ex: Nom complet · ${targetCountryObj.dialCode}XXXXXXXX`}
+                          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                         />
                       </div>
                     )}
@@ -1992,23 +2315,23 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                         </label>
                         <input
                           type="number"
-                          min={100}
+                          min={1}
                           required
                           value={amount}
                           onChange={(e) => setAmount(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                          className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                         />
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                          Canal de réception
+                          Canal de réception ({targetCountryObj.name})
                         </label>
                         <select
                           value={method}
                           onChange={(e) => setMethod(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
+                          className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
                         >
-                          {PAYMENT_METHODS.map((m) => (
+                          {corridorReceiveMethods.map((m) => (
                             <option key={m.id} value={m.id}>
                               {m.label}
                             </option>
@@ -2028,7 +2351,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 <button
                   type="submit"
                   disabled={loading || isSendBlocked}
-                  className="w-full py-3 text-sm font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full py-3 text-sm font-semibold bg-[#1565FF] text-white rounded-full shadow-[0_8px_20px_rgba(21,101,255,0.24)] hover:bg-[#0D4FD6] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {loading ? 'Exécution...' : 'Valider par OTP et envoyer'}
                 </button>
@@ -2038,42 +2361,41 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
 
           {mode === 'withdraw' && (
             <DashboardPanelCard
-              title="Retrait direct Mobile Money"
-              subtitle="Transférez vos fonds directement vers votre compte MTN Mobile Money ou Orange Money depuis BRIDGE"
+              title={`Retrait (${userCountryConfig.name})`}
+              subtitle={`Traitement automatique instantané · Minimum : ${formatMoney(minWithdrawalAmount, primaryCurrency)}`}
             >
               <form onSubmit={handleWithdrawSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                    Montant à retirer ({primaryCurrency})
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">
+                      Montant à retirer ({primaryCurrency})
+                    </label>
+                    <span className="text-[11px] font-semibold text-[#1565FF] dark:text-blue-400">
+                      Min. {formatMoney(minWithdrawalAmount, primaryCurrency)}
+                    </span>
+                  </div>
                   <input
                     type="number"
-                    min={500}
+                    min={minWithdrawalAmount}
                     required
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     disabled={isWithdrawFormLocked || loading}
-                    className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none disabled:opacity-60"
+                    className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none disabled:opacity-60"
                   />
+                  {numericAmount > 0 && numericAmount < minWithdrawalAmount && (
+                    <p className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-400">
+                      Le montant minimum de retrait est de {formatMoney(minWithdrawalAmount, primaryCurrency)}.
+                    </p>
+                  )}
                 </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                    Opérateur Mobile Money
+                    Méthode de retrait disponible ({userCountryConfig.name})
                   </label>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    {[
-                      {
-                        id: 'MTN_MOMO',
-                        title: 'MTN Mobile Money',
-                        sub: 'Cameroun · Préfixes 65x, 67x, 68x',
-                      },
-                      {
-                        id: 'ORANGE_MONEY',
-                        title: 'Orange Money',
-                        sub: 'Cameroun · Préfixes 65x, 69x',
-                      },
-                    ].map((op) => {
+                    {withdrawalMethods.map((op) => {
                       const active = method === op.id;
                       return (
                         <button
@@ -2083,24 +2405,24 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                           onClick={() => setMethod(op.id)}
                           className={`text-left p-3.5 rounded-xl border transition-colors cursor-pointer disabled:opacity-60 ${
                             active
-                              ? 'border-[#1D63ED] bg-blue-50/70 dark:bg-blue-950/40 night:bg-[#101C38]'
-                              : 'border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] hover:border-slate-300 dark:hover:border-slate-600'
+                              ? 'border-[#1565FF] bg-blue-50/70 dark:bg-blue-950/40 night:bg-[#101C38]'
+                              : 'border-slate-200 dark:border-slate-700 night:border-[#1E3354] bg-white dark:bg-slate-950 night:bg-[#050C1B] hover:border-slate-300 dark:hover:border-slate-600'
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                              {op.title}
+                            <span className="text-sm font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                              {op.label}
                             </span>
                             <span
                               className={`w-3.5 h-3.5 rounded-full border-2 ${
                                 active
-                                  ? 'border-[#1D63ED] bg-[#1D63ED]'
+                                  ? 'border-[#1565FF] bg-[#1565FF]'
                                   : 'border-slate-300 dark:border-slate-600'
                               }`}
                             />
                           </div>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] mt-0.5">
-                            {op.sub}
+                            {userCountryConfig.name} · {op.description}
                           </p>
                         </button>
                       );
@@ -2109,15 +2431,14 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 </div>
 
                 {(() => {
-                  const momoFavorites = beneficiaries.filter((b) =>
-                    ['MTN_MOMO', 'ORANGE_MONEY', 'MOBILE_MONEY'].includes(b.channel),
-                  );
+                  const allowedIds = new Set(withdrawalMethods.map((m) => m.id));
+                  const momoFavorites = beneficiaries.filter((b) => allowedIds.has(b.channel));
                   if (momoFavorites.length === 0) return null;
                   return (
                     <div>
                       <p className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 night:text-[#8DA2CB] mb-1.5 flex items-center gap-1.5">
                         <Star className="w-3 h-3 text-amber-500" />
-                        <span>Mes comptes Mobile Money favoris</span>
+                        <span>Mes comptes favoris ({userCountryConfig.name})</span>
                       </p>
                       <div className="flex flex-wrap gap-2">
                         {momoFavorites.slice(0, 6).map((fav) => {
@@ -2129,22 +2450,20 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                               disabled={isWithdrawFormLocked || loading}
                               onClick={() => {
                                 setSelectedBeneficiaryId(isSelected ? '' : fav.id);
-                                if (fav.channel === 'MTN_MOMO' || fav.channel === 'ORANGE_MONEY') {
+                                if (allowedIds.has(fav.channel)) {
                                   setMethod(fav.channel);
                                 }
                                 setFavoriteSavedMsg(null);
                               }}
                               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border transition-colors cursor-pointer disabled:opacity-60 ${
                                 isSelected
-                                  ? 'border-[#1D63ED] bg-blue-50 dark:bg-blue-950/50 text-[#1D63ED] dark:text-blue-300'
-                                  : 'border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-950 night:bg-[#070D1B] text-slate-700 dark:text-slate-200 hover:border-[#1D63ED]'
+                                  ? 'border-[#1565FF] bg-blue-50 dark:bg-blue-950/50 text-[#1565FF] dark:text-blue-300'
+                                  : 'border-slate-200 dark:border-slate-700 night:border-[#1E3354] bg-white dark:bg-slate-950 night:bg-[#050C1B] text-slate-700 dark:text-slate-200 hover:border-[#1565FF]'
                               }`}
                             >
                               <Smartphone className="w-3 h-3 shrink-0" />
                               <span className="font-mono">{fav.receptionAccount}</span>
-                              <span className="opacity-70">
-                                ({fav.channel === 'ORANGE_MONEY' ? 'OM' : 'MTN'})
-                              </span>
+                              <span className="opacity-70">({fav.channel})</span>
                             </button>
                           );
                         })}
@@ -2165,7 +2484,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                         setFavoriteSavedMsg(null);
                       }}
                       disabled={isWithdrawFormLocked || loading}
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none disabled:opacity-60"
+                      className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none disabled:opacity-60"
                     >
                       <option value="">-- Mon numéro personnel --</option>
                       {beneficiaries.map((b) => (
@@ -2177,30 +2496,40 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                      Numéro Mobile Money de réception
+                      {method === 'BANK_TRANSFER'
+                        ? 'Numéro de compte bancaire / IBAN'
+                        : `Numéro de réception (${userCountryConfig.name})`}
                     </label>
                     <div className="relative">
                       <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
                       <input
-                        type="tel"
+                        type={method === 'BANK_TRANSFER' ? 'text' : 'tel'}
                         required
-                        placeholder="+2376XXXXXXXX"
+                        placeholder={
+                          method === 'BANK_TRANSFER'
+                            ? 'IBAN / RIB / Compte bancaire'
+                            : `${userCountryConfig.dialCode}XXXXXXXX`
+                        }
                         value={chosenBeneficiary ? chosenBeneficiary.receptionAccount : phoneInput}
                         onChange={(e) => {
                           setPhoneInput(e.target.value);
                           setFavoriteSavedMsg(null);
                         }}
                         disabled={Boolean(chosenBeneficiary) || isWithdrawFormLocked || loading}
-                        className="w-full pl-9 pr-3.5 py-2.5 text-sm font-mono border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#070D1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none disabled:opacity-60"
+                        className="w-full pl-9 pr-3.5 py-2.5 text-sm font-mono border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/50 dark:bg-slate-950 night:bg-[#050C1B] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none disabled:opacity-60"
                       />
                     </div>
                     <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
-                        Format Cameroun requis : +237 65x, 66x, 67x, 68x, 69x ou 62x.
+                        {method === 'BANK_TRANSFER'
+                          ? `Compte bancaire valide (${userCountryConfig.name}).`
+                          : userCountryConfig.code === 'CM'
+                            ? 'Format Cameroun requis : +237 65x, 66x, 67x, 68x, 69x ou 62x.'
+                            : `Format international requis (${userCountryConfig.name}) : ${userCountryConfig.dialCode}XXXXXXXX.`}
                       </p>
                       {!chosenBeneficiary &&
                         profile &&
-                        isValidCameroonMobileInput(phoneInput.trim()) &&
+                        phoneInput.trim().length >= 8 &&
                         !beneficiaries.some(
                           (b) => b.receptionAccount.replace(/\s+/g, '') === phoneInput.replace(/\s+/g, ''),
                         ) && (
@@ -2213,28 +2542,27 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                               try {
                                 const cleanPhone = phoneInput.trim().slice(0, 32);
                                 const id = `ben_${crypto.randomUUID().replace(/-/g, '').slice(0, 12)}`;
+                                const mDef = withdrawalMethods.find((m) => m.id === method);
                                 await setDoc(doc(db, 'beneficiaries', id), {
                                   id,
                                   userId: profile.uid,
                                   firstName: (profile.firstName || 'Mon').slice(0, 80),
-                                  lastName: (
-                                    method === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN MoMo'
-                                  ).slice(0, 80),
+                                  lastName: (mDef?.shortLabel || method).slice(0, 80),
                                   phone: cleanPhone,
-                                  country: 'CM',
-                                  currency: 'XAF',
+                                  country: userCountryConfig.code,
+                                  currency: primaryCurrency,
                                   receptionAccount: cleanPhone,
-                                  channel: method === 'ORANGE_MONEY' ? 'ORANGE_MONEY' : 'MTN_MOMO',
+                                  channel: method,
                                   createdAt: new Date().toISOString(),
                                 });
-                                setFavoriteSavedMsg('Numéro ajouté à vos favoris Mobile Money.');
+                                setFavoriteSavedMsg('Compte ajouté à vos favoris.');
                               } catch (err) {
                                 handleFirestoreError(err, OperationType.WRITE, 'beneficiaries');
                               } finally {
                                 setSavingFavorite(false);
                               }
                             }}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1D63ED] dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-60"
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#1565FF] dark:text-blue-400 hover:underline cursor-pointer disabled:opacity-60"
                           >
                             <Star className="w-3 h-3" />
                             <span>{savingFavorite ? 'Ajout...' : 'Enregistrer en favori'}</span>
@@ -2258,7 +2586,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 <button
                   type="submit"
                   disabled={loading || isWithdrawFormLocked}
-                  className="w-full py-3 text-sm font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full py-3 text-sm font-semibold bg-[#1565FF] text-white rounded-full shadow-[0_8px_20px_rgba(21,101,255,0.24)] hover:bg-[#0D4FD6] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isGlobalWithdrawBlocked
                     ? globalWithdrawBlockedMessage
@@ -2281,39 +2609,63 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
             <div className="space-y-3 text-sm">
               {mode === 'deposit' && (
                 <>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
-                    <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Montant déposé</span>
-                    <span className="font-mono font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Montant du dépôt</span>
+                    <span className="font-mono font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
                       {formatMoney(numericAmount, currency)}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
-                      Frais de transaction
+                      Frais BRIDGE ({depositFeeRuleBadge})
                     </span>
-                    <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-                      {formatMoney(0, currency)} · Offerts
+                    <span
+                      className={`font-mono font-semibold tabular-nums ${
+                        depositCalc.feeEnabled
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {depositCalc.feeEnabled
+                        ? `-${formatMoney(depositCalc.bridgeFee, currency)}${
+                            depositCalc.feeMode === 'PERCENT' ? ` (${depositCalc.feePercent}%)` : ''
+                          }`
+                        : `${formatMoney(0, currency)} · Aucun`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52] text-xs">
+                    <span className="text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                      Frais agrégateur (suivi séparé, non cumulé)
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                      {formatMoney(depositCalc.providerFee, currency)} ({depositCalc.providerFeePercent}%)
                     </span>
                   </div>
                   {depositCalc.debtDeducted > 0 && (
-                    <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-red-700 dark:text-red-400">
+                    <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52] text-red-700 dark:text-red-400">
                       <span className="font-semibold">Dette coupée → Compte Admin</span>
                       <span className="font-mono font-bold tabular-nums">
                         -{formatMoney(depositCalc.debtDeducted, currency)}
                       </span>
                     </div>
                   )}
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
-                    <span className="font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                       Net crédité au portefeuille
                     </span>
                     <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                       {formatMoney(depositCalc.netCreditedToWallet, currency)}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Minimum autorisé</span>
+                    <span className="font-mono font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      {minDepositAmount} FCFA
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Canal sélectionné</span>
-                    <span className="font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                    <span className="font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                       {method}
                     </span>
                   </div>
@@ -2322,98 +2674,154 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
 
               {mode === 'send-money' && sendTab === 'p2p' && (
                 <>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
                       Destinataire BRIDGE
                     </span>
-                    <span className="font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                      {p2pRecipient ? p2pRecipient.displayName : 'Non sélectionné'}
+                    <span className="font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      {p2pRecipient
+                        ? `${p2pRecipient.displayName} (${p2pRecipient.country} · ${p2pTargetCurrency})`
+                        : 'Non sélectionné'}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
-                      Frais transfert BRIDGE
+                      Montant envoyé
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      {formatMoney(numericAmount, primaryCurrency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+                      Taux de conversion réel
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      1 {primaryCurrency} = {formatExchangeRate(p2pRate)} {p2pTargetCurrency}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+                      Frais applicables
                     </span>
                     <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                       {formatMoney(p2pFee, primaryCurrency)} · Offerts
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Total débité</span>
-                    <span className="font-mono font-semibold tabular-nums text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                    <span className="font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                       {formatMoney(numericAmount, primaryCurrency)}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
-                    <span className="font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                      Crédit instantané destinataire
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      Montant exact reçu par le bénéficiaire
                     </span>
                     <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
-                      {formatMoney(p2pNetReceived, p2pRecipient?.primaryCurrency || primaryCurrency)}
+                      {formatMoney(p2pNetReceived, p2pTargetCurrency)}
                     </span>
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                    Source FX : {p2pQuote.rateSource} · Maj {new Date(p2pQuote.rateTimestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
                 </>
               )}
 
               {mode === 'send-money' && sendTab === 'corridor' && (
                 <>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
-                      Taux corridor ({fromCountry} → {destCountry})
+                      Montant envoyé
                     </span>
-                    <span className="font-mono tabular-nums text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                      1 {primaryCurrency} = {transferCalc.rate} {targetCountryObj.currencyCode}
+                    <span className="font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      {formatMoney(numericAmount, primaryCurrency)}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
-                      Frais de transfert BRIDGE
+                      Taux réel ({fromCountry} → {destCountry})
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      1 {primaryCurrency} = {formatExchangeRate(transferCalc.rate)} {targetCountryObj.currencyCode}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+                      Frais applicables
                     </span>
                     <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
                       {formatMoney(0, primaryCurrency)} · Offerts
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">Total débité</span>
-                    <span className="font-mono font-semibold tabular-nums text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                    <span className="font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                       {formatMoney(numericAmount, primaryCurrency)}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
-                    <span className="font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                      Montant net reçu
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      Montant exact reçu par le bénéficiaire
                     </span>
                     <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                       {formatMoney(transferCalc.netReceived, targetCountryObj.currencyCode)}
                     </span>
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                    Source FX : {transferCalc.rateSource} · Maj {new Date(transferCalc.rateTimestamp).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                  </p>
                 </>
               )}
 
               {mode === 'withdraw' && (
                 <>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
                       Montant demandé
                     </span>
-                    <span className="font-mono font-semibold tabular-nums text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                    <span className="font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                       {formatMoney(numericAmount, primaryCurrency)}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
                     <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
-                      Frais de retrait
+                      Commission BRIDGE ({withdrawCommissionBadge})
                     </span>
-                    <span className="font-mono font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
-                      {formatMoney(0, primaryCurrency)} · Offerts
+                    <span
+                      className={`font-mono font-semibold tabular-nums ${
+                        withdrawCalc.commissionEnabled
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-emerald-700 dark:text-emerald-400'
+                      }`}
+                    >
+                      {withdrawCalc.commissionEnabled
+                        ? `-${formatMoney(withdrawCalc.fee, primaryCurrency)} (${withdrawCalc.feePercent}%)`
+                        : `${formatMoney(0, primaryCurrency)} · 0%`}
                     </span>
                   </div>
-                  <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F]">
-                    <span className="font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                      Montant net versé
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+                      Total débité du portefeuille
+                    </span>
+                    <span className="font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      {formatMoney(withdrawCalc.totalDebit, primaryCurrency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      Montant net envoyé au bénéficiaire
                     </span>
                     <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
                       {formatMoney(withdrawCalc.netPayout, primaryCurrency)}
+                    </span>
+                  </div>
+                  <div className="flex justify-between py-1.5 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52]">
+                    <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+                      Minimum autorisé ({userCountryConfig.name})
+                    </span>
+                    <span className="font-mono font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                      {formatMoney(minWithdrawalAmount, primaryCurrency)}
                     </span>
                   </div>
                 </>
@@ -2423,31 +2831,140 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 <span className="text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
                   Solde estimé après opération
                 </span>
-                <span className="font-mono font-bold text-[#1D63ED] dark:text-blue-400 tabular-nums">
+                <span className="font-mono font-bold text-[#1565FF] dark:text-blue-400 tabular-nums">
                   {formatMoney(remainingAfterOp, primaryCurrency)}
                 </span>
               </div>
 
-              <div className="mt-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border border-slate-200/80 dark:border-slate-700 night:border-[#1E2E4F] p-3.5 text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] flex items-start gap-2.5">
+              <div className="mt-2 rounded-xl bg-slate-50 dark:bg-slate-800/70 night:bg-[#050C1B] border border-slate-200/80 dark:border-slate-700 night:border-[#1B2F52] p-3.5 text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] flex items-start gap-2.5">
                 {mode === 'send-money' && sendTab === 'p2p' ? (
-                  <QrCode className="w-4 h-4 text-[#1D63ED] dark:text-blue-400 shrink-0 mt-0.5" />
+                  <QrCode className="w-4 h-4 text-[#1565FF] dark:text-blue-400 shrink-0 mt-0.5" />
                 ) : (
-                  <ShieldCheck className="w-4 h-4 text-[#1D63ED] dark:text-blue-400 shrink-0 mt-0.5" />
+                  <ShieldCheck className="w-4 h-4 text-[#1565FF] dark:text-blue-400 shrink-0 mt-0.5" />
                 )}
                 <span>
                   {mode === 'deposit'
-                    ? 'Les frais prestataire API sont supportés par BRIDGE : 100 % du montant déposé est crédité (hors éventuelle dette active).'
+                    ? depositCalc.feeEnabled
+                      ? `Crédit instantané dès confirmation serveur BRIDGE. Les frais BRIDGE (${depositCalc.feeMode === 'FIXED' ? formatMoney(depositCalc.feeFixed, currency) : `${depositCalc.feePercent}%`}) sont séparés des frais agrégateur (jamais facturés en double).`
+                      : `Crédit instantané dès confirmation serveur BRIDGE (minimum ${minDepositAmount} FCFA). Aucun frais BRIDGE appliqué (hors éventuelle dette active).`
                     : mode === 'send-money'
                       ? sendTab === 'p2p'
                         ? 'Transfert instantané sans frais client entre utilisateurs BRIDGE (les frais sont pris en charge par la plateforme).'
                         : 'Validation par code OTP à usage unique. Les frais de transfert sont pris en charge par BRIDGE.'
-                      : 'Les frais de retrait sont intégralement pris en charge par BRIDGE : vous recevez 100 % du montant demandé.'}
+                      : withdrawCalc.commissionEnabled
+                        ? `Retrait automatisé vers Mobile Money (minimum ${minWithdrawalAmount} FCFA). Commission BRIDGE de ${withdrawCalc.feePercent}% prélevée uniquement si le transfert est confirmé ; remboursement intégral en cas d’échec.`
+                        : `Retrait automatisé vers Mobile Money (minimum ${minWithdrawalAmount} FCFA). Aucune commission BRIDGE appliquée sur votre compte.`}
                 </span>
               </div>
             </div>
           </DashboardPanelCard>
         </div>
       </div>
+
+      <DashboardKpiStrip
+        items={[
+          {
+            label: `Solde disponible (${primaryCurrency})`,
+            value: formatMoney(wallet?.availableBalance || 0, primaryCurrency),
+            subtext:
+              openDebtsTotal > 0 ? (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-red-600 text-white font-mono font-extrabold text-[10px]">
+                  Dette : -{formatMoney(openDebtsTotal, primaryCurrency)}
+                </span>
+              ) : (
+                'Disponible immédiatement'
+              ),
+            tone: 'blue',
+            icon: Wallet,
+          },
+          {
+            label: headerMeta.cumulLabel,
+            value: headerMeta.cumulValue,
+            subtext: 'Cumul validé sur le compte',
+            tone: 'emerald',
+            icon: TrendingUp,
+          },
+          {
+            label: headerMeta.estLabel,
+            value: headerMeta.estValue,
+            subtext: headerMeta.estSub,
+            tone: 'violet',
+            icon: Calculator,
+          },
+          {
+            label: `Solde en attente (${primaryCurrency})`,
+            value: formatMoney(wallet?.pendingBalance || 0, primaryCurrency),
+            subtext:
+              mode === 'withdraw'
+                ? kycWithdrawStatus.requiresKycVerification
+                  ? `Sans KYC : ${kycWithdrawStatus.used}/2 utilisé(s) · ${kycWithdrawStatus.remaining} restant(s)`
+                  : `KYC vérifié (${profile?.kycLevel ?? 0}/3) · Retraits illimités`
+                : `Niveau KYC ${profile?.kycLevel ?? 0}/3`,
+            tone: 'amber',
+            icon: Clock,
+          },
+        ]}
+      />
+
+      {mode === 'deposit' && (
+        <div
+          className={`rounded-[24px] p-5 border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+            isBridgePayLiveReady
+              ? 'bg-gradient-to-r from-[#061224] via-[#0A1E3D] to-[#0E316A] text-white border-white/10 shadow-[0_8px_24px_rgba(11,31,58,0.12)] dark:shadow-none'
+              : 'bg-amber-50/80 dark:bg-amber-950/35 border-amber-200 dark:border-amber-900/60 text-amber-950 dark:text-amber-200'
+          }`}
+        >
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ShieldCheck className={`w-4 h-4 shrink-0 ${isBridgePayLiveReady ? 'text-emerald-300' : 'text-amber-700 dark:text-amber-400'}`} />
+              <p className="font-display font-semibold text-sm tracking-tight">
+                BRIDGE PAY
+              </p>
+              <span
+                className={`text-xs font-medium ${
+                  isBridgePayLiveReady
+                    ? 'text-emerald-300'
+                    : 'text-amber-800 dark:text-amber-300'
+                }`}
+              >
+                ·{' '}
+                {isBridgePayLiveReady
+                  ? 'Mode LIVE · Mobile Money & Cartes'
+                  : providerStatus?.bridgePay?.env === 'LIVE'
+                    ? 'Configuration LIVE incomplète'
+                    : 'Mode Sandbox · Vérification serveur'}
+              </span>
+            </div>
+            <p className={`text-xs leading-relaxed max-w-2xl ${isBridgePayLiveReady ? 'text-blue-100/85' : 'opacity-90'}`}>
+              {isBridgePayLiveReady
+                ? 'Chaque dépôt génère une référence unique et est crédité automatiquement uniquement après confirmation serveur authentifiée. Frais pris en charge par BRIDGE.'
+                : 'Le crédit automatique reste strictement vérifié côté serveur avant toute mise à jour de votre solde.'}
+            </p>
+          </div>
+          <div className={`shrink-0 sm:text-right ${isBridgePayLiveReady ? 'text-white' : ''}`}>
+            <p className={`text-xs font-medium ${isBridgePayLiveReady ? 'text-blue-100/80' : 'opacity-75'}`}>
+              Solde disponible
+            </p>
+            <p className="mt-0.5 font-display text-lg sm:text-xl font-semibold tabular-nums">
+              <AnimatedMoney amount={wallet?.availableBalance || 0} currency={primaryCurrency} />
+            </p>
+          </div>
+        </div>
+      )}
+
+      {mode === 'withdraw' && payoutCapability && !payoutCapability.authorized && (
+        <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-2xl p-4 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+          <AlertTriangle className="w-4 h-4 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">
+              Décaissement automatique Mobile Money en attente d’activation partenaire
+            </p>
+            <p className="mt-0.5">
+              Le transfert direct vers votre numéro Mobile Money nécessite l’activation du service de décaissement côté prestataire. Si un transfert ne peut pas aboutir, votre montant réservé est automatiquement libéré sur votre solde disponible.
+            </p>
+          </div>
+        </div>
+      )}
 
       {mode === 'deposit' && (
         <DashboardPanelCard
@@ -2460,14 +2977,14 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                 value={depositSearch}
                 onChange={(e) => setDepositSearch(e.target.value)}
                 placeholder="Rechercher réf..."
-                className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-lg bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B] focus:outline-none focus:border-[#1D63ED]"
+                className="px-3 py-1.5 text-xs border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-lg bg-slate-50 dark:bg-slate-950 night:bg-[#050C1B] focus:outline-none focus:border-[#1565FF]"
               />
               <select
                 value={depositStatusFilter}
                 onChange={(e) =>
                   setDepositStatusFilter(e.target.value as 'ALL' | 'COMPLETED' | 'PENDING' | 'FAILED')
                 }
-                className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-lg bg-slate-50 dark:bg-slate-950 night:bg-[#070D1B]"
+                className="px-2.5 py-1.5 text-xs border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-lg bg-slate-50 dark:bg-slate-950 night:bg-[#050C1B]"
               >
                 <option value="ALL">Tous</option>
                 <option value="COMPLETED">Validés</option>
@@ -2485,7 +3002,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
-                <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                <thead className="bg-[#F4F7FB] dark:bg-[#091426] night:bg-[#050C1B] border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                   <tr>
                     <th className="px-4 py-3">Référence</th>
                     <th className="px-4 py-3">Canal</th>
@@ -2495,19 +3012,19 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                     <th className="px-4 py-3 text-right">Reçu</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#192847]">
+                <tbody className="divide-y divide-[#E2E9F5] dark:divide-[#1B2F52] night:divide-[#152647]">
                   {filteredDepositHistory.slice(0, 20).map((tx) => (
                     <tr
                       key={tx.id}
-                      className="hover:bg-[#F7F8FC] dark:hover:bg-slate-800/50 night:hover:bg-[#0E1830] transition-colors"
+                      className="hover:bg-[#F4F7FB] dark:hover:bg-slate-800/50 night:hover:bg-[#0E1C38] transition-colors"
                     >
-                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
+                      <td className="px-4 py-3 font-mono text-xs font-semibold text-[#061224] dark:text-slate-100 night:text-[#E8F0FF]">
                         {tx.reference}
                       </td>
                       <td className="px-4 py-3 text-xs text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
                         {tx.method}
                       </td>
-                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]">
+                      <td className="px-4 py-3 text-right font-mono font-semibold tabular-nums text-[#061224] dark:text-slate-100 night:text-[#E8F0FF]">
                         {formatMoney(tx.amount, tx.currency)}
                       </td>
                       <td className="px-4 py-3">
@@ -2521,7 +3038,7 @@ export const OperationsPages: React.FC<OperationsPagesProps> = ({
                           }`}
                         >
                           {tx.status === 'COMPLETED'
-                            ? 'Confirmé'
+                            ? 'Réussi'
                             : tx.status === 'PENDING'
                               ? 'En attente'
                               : 'Échoué'}

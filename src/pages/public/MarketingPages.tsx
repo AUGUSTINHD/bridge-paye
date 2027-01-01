@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Send, HelpCircle, Globe, Shield } from 'lucide-react';
+import {
+  ArrowRight,
+  CheckCircle2,
+  Send,
+  HelpCircle,
+  Globe,
+  Shield,
+  Layers,
+  Sparkles,
+} from 'lucide-react';
 import { DEFAULT_CORRIDORS, DEFAULT_COUNTRIES, formatMoney } from '../../data/catalog.ts';
+import aboutAfricaImg from '../../assets/images/about_africa_corridors_1797195522686.jpg';
 
 interface MarketingPageProps {
   page:
@@ -51,50 +61,97 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
   };
 
   const surfaceCard =
-    'bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[20px] shadow-[0_4px_20px_rgba(11,31,58,0.04)] dark:shadow-none';
+    'bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-[#E2E9F5] dark:border-[#1C3154] night:border-[#162A4F] rounded-[26px] shadow-[0_8px_28px_rgba(6,18,36,0.045)] dark:shadow-none';
+
+  const heroBannerClass =
+    'relative overflow-hidden rounded-[32px] px-6 py-10 sm:px-10 sm:py-12 text-white shadow-[0_24px_48px_rgba(6,18,36,0.16)]';
+  const heroBgStyle = {
+    background: 'linear-gradient(142deg, #050E1E 0%, #091E42 54%, #103A80 100%)',
+  };
 
   if (page === 'about') {
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-14 space-y-12">
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-10 items-center">
-          <div>
-            <p className="text-xs font-semibold text-[#1D63ED] dark:text-blue-400 mb-2.5">À propos de BRIDGE</p>
-            <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#0B1F3A] dark:text-slate-100 tracking-tight leading-tight">
-              Construire les ponts financiers de l’Afrique moderne
-            </h1>
-            <p className="mt-4 text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed">
-              BRIDGE est née d’un constat simple : transférer de la valeur entre les zones CEMAC, UEMOA et les économies anglophones reste inutilement lent et fragmenté. Notre plateforme unifie dépôts, transferts, retraits et liens d’encaissement QR sur une infrastructure auditée.
-            </p>
-          </div>
-          <div className="rounded-[22px] overflow-hidden border border-slate-200/75 dark:border-slate-800 shadow-[0_10px_30px_rgba(11,31,58,0.07)]">
-            <img
-              src="/src/assets/images/about_africa_corridors_1797195522686.jpg"
-              alt="Infrastructure financière africaine BRIDGE"
-              referrerPolicy="no-referrer"
-              className="w-full h-72 object-cover"
-            />
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-10 space-y-10">
+        <div className={heroBannerClass} style={heroBgStyle}>
+          <div
+            className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full opacity-45 blur-3xl"
+            style={{ background: 'radial-gradient(circle, #1565FF 0%, transparent 70%)' }}
+          />
+          <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+            <div className="lg:col-span-7">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200">
+                <Sparkles className="w-3.5 h-3.5" />
+                À propos de BRIDGE
+              </span>
+              <h1 className="mt-4 font-display text-3xl sm:text-5xl font-medium tracking-[-0.04em] leading-[1.06] bg-gradient-to-b from-white to-[#A8D0FF] bg-clip-text text-transparent">
+                Construire les ponts financiers de l’Afrique moderne
+              </h1>
+              <p className="mt-4 text-sm sm:text-base text-sky-100/80 leading-relaxed max-w-xl">
+                BRIDGE est née d’un constat simple : transférer de la valeur entre les zones CEMAC,
+                UEMOA et les économies anglophones reste inutilement lent et fragmenté. Notre
+                plateforme unifie dépôts, transferts, retraits et liens d’encaissement QR sur une
+                infrastructure auditée.
+              </p>
+              <div className="mt-7 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/register')}
+                  className="inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-semibold text-[#061224] shadow-[0_0_20px_rgba(56,189,248,0.4)] hover:-translate-y-0.5 transition-transform cursor-pointer"
+                >
+                  Ouvrir un compte
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('/contact')}
+                  className="inline-flex items-center rounded-full border border-white/25 bg-white/10 px-6 py-3 text-sm font-semibold text-white hover:bg-white/15 transition-colors cursor-pointer"
+                >
+                  Nous contacter
+                </button>
+              </div>
+            </div>
+            <div className="lg:col-span-5">
+              <div className="rounded-[24px] overflow-hidden border border-white/20 shadow-[0_20px_40px_rgba(0,0,0,0.35)]">
+                <img
+                  src={aboutAfricaImg}
+                  alt="Infrastructure financière africaine BRIDGE"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-72 object-cover"
+                />
+              </div>
+            </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className={`${surfaceCard} p-6`}>
-            <h3 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">Transparence tarifaire</h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Les frais fixes, pourcentages et taux de change sont affichés avant toute confirmation OTP.
-            </p>
-          </div>
-          <div className={`${surfaceCard} p-6`}>
-            <h3 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">Traçabilité comptable</h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Chaque mouvement génère des écritures équilibrées dans notre registre grand livre inaltérable.
-            </p>
-          </div>
-          <div className={`${surfaceCard} p-6`}>
-            <h3 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">Architecture ouverte</h3>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              Prête pour l’intégration de prestataires Mobile Money, cartes bancaires et API de paiement tierces.
-            </p>
-          </div>
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+          {[
+            {
+              title: 'Transparence tarifaire',
+              desc: 'Les frais fixes, pourcentages et taux de change sont affichés avant toute confirmation OTP.',
+              bg: 'linear-gradient(135deg, #EBF3FF 0%, #E0F2FE 100%)',
+            },
+            {
+              title: 'Traçabilité comptable',
+              desc: 'Chaque mouvement génère des écritures équilibrées dans notre registre grand livre inaltérable.',
+              bg: 'linear-gradient(135deg, #E3F9F0 0%, #E4F4FF 100%)',
+            },
+            {
+              title: 'Architecture ouverte',
+              desc: 'Prête pour l’intégration de prestataires Mobile Money, cartes bancaires et API de paiement tierces.',
+              bg: 'linear-gradient(135deg, #FFF3E6 0%, #EAF4FF 100%)',
+            },
+          ].map((card) => (
+            <div
+              key={card.title}
+              className="rounded-[28px] p-7 border border-[#E2E9F5] dark:border-[#1C3154] dark:bg-[#0D1A30]"
+              style={{ backgroundImage: card.bg }}
+            >
+              <h3 className="font-display text-lg font-semibold text-[#061224]">
+                {card.title}
+              </h3>
+              <p className="mt-2.5 text-sm text-[#394B66] leading-relaxed">{card.desc}</p>
+            </div>
+          ))}
         </div>
       </div>
     );
@@ -115,7 +172,7 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
       {
         num: '03',
         title: 'Transférez ou créez un lien QR',
-        desc: 'Envoyez de l’argent vers un bénéficiaire enregistré dans 10 pays africains ou encaissez vos ventes grâce aux Payment Links.',
+        desc: 'Envoyez de l’argent vers un bénéficiaire enregistré à travers nos corridors africains ou encaissez vos ventes grâce aux Payment Links.',
       },
       {
         num: '04',
@@ -124,31 +181,53 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
       },
     ];
     return (
-      <div className="max-w-5xl mx-auto px-4 sm:px-6 py-14">
-        <h1 className="font-display text-3xl sm:text-4xl font-semibold text-[#0B1F3A] dark:text-slate-100">
-          Comment fonctionne BRIDGE
-        </h1>
-        <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
-          Quatre étapes simples et sécurisées pour gérer vos flux financiers transfrontaliers.
-        </p>
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-10 space-y-10">
+        <div className={heroBannerClass} style={heroBgStyle}>
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200">
+            <Layers className="w-3.5 h-3.5" />
+            Fonctionnement
+          </span>
+          <h1 className="mt-4 font-display text-3xl sm:text-5xl font-medium tracking-[-0.04em] leading-[1.06]">
+            Comment fonctionne BRIDGE
+          </h1>
+          <p className="mt-3 text-sm sm:text-base text-sky-100/80 max-w-2xl leading-relaxed">
+            Quatre étapes simples et sécurisées pour gérer vos flux financiers transfrontaliers.
+          </p>
+        </div>
 
-        <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {steps.map((step) => (
-            <div key={step.num} className={`${surfaceCard} p-6 sm:p-7`}>
-              <span className="font-mono text-xs font-semibold text-[#1D63ED] dark:text-blue-400">{step.num}</span>
-              <h3 className="mt-2 font-display text-lg font-semibold text-[#0B1F3A] dark:text-slate-100">{step.title}</h3>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{step.desc}</p>
+            <div key={step.num} className={`${surfaceCard} p-7 sm:p-8 flex flex-col justify-between`}>
+              <div>
+                <span className="inline-flex h-10 w-10 items-center justify-center rounded-2xl bg-[#EBF3FF] dark:bg-[#1565FF]/20 font-mono text-sm font-bold text-[#1565FF] dark:text-sky-400">
+                  {step.num}
+                </span>
+                <h3 className="mt-4 font-display text-xl font-semibold text-[#061224] dark:text-white">
+                  {step.title}
+                </h3>
+                <p className="mt-2.5 text-sm text-[#556682] dark:text-slate-300 leading-relaxed">
+                  {step.desc}
+                </p>
+              </div>
             </div>
           ))}
         </div>
 
-        <div className="mt-8 flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <button
             type="button"
             onClick={() => onNavigate('/register')}
-            className="px-6 py-3 text-sm font-semibold bg-[#1D63ED] hover:bg-[#0B1F3A] dark:hover:bg-blue-500 text-white rounded-[14px] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-semibold rounded-full bridge-electric-btn cursor-pointer"
           >
             Ouvrir un compte BRIDGE
+            <ArrowRight className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onNavigate('/pricing')}
+            className="px-7 py-3.5 text-sm font-semibold rounded-full border border-[#DCE5F4] dark:border-[#1C3154] bg-white dark:bg-[#0D1A30] text-[#061224] dark:text-white hover:bg-[#EDF2FA] dark:hover:bg-[#132442] transition-colors cursor-pointer"
+          >
+            Voir les grilles tarifaires
           </button>
         </div>
       </div>
@@ -157,47 +236,49 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
 
   if (page === 'countries') {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14">
-        <div className="flex items-center gap-2 text-[#1D63ED] dark:text-blue-400 text-xs font-semibold mb-2">
-          <Globe className="w-4 h-4" />
-          <span>Couverture africaine</span>
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-10 space-y-8">
+        <div className={heroBannerClass} style={heroBgStyle}>
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200">
+            <Globe className="w-3.5 h-3.5" />
+            Couverture africaine
+          </span>
+          <h1 className="mt-4 font-display text-3xl sm:text-5xl font-medium tracking-[-0.04em]">
+            Pays, devises et limites disponibles
+          </h1>
+          <p className="mt-3 text-sm sm:text-base text-sky-100/80 max-w-2xl">
+            Liste des juridictions supportées par BRIDGE et leurs plafonds standards.
+          </p>
         </div>
-        <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">
-          Pays, devises et limites disponibles
-        </h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          Liste des juridictions supportées par BRIDGE et leurs plafonds standards.
-        </p>
 
-        <div className={`mt-8 ${surfaceCard} overflow-x-auto`}>
+        <div className={`${surfaceCard} overflow-x-auto`}>
           <table className="w-full text-left text-sm">
-            <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-200/75 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+            <thead className="bg-[#F4F7FB] dark:bg-[#091529] night:bg-[#050D1E] border-b border-[#E2E9F5] dark:border-[#1C3154] text-[#556682] dark:text-slate-400">
               <tr>
-                <th className="px-5 py-3.5">Pays</th>
-                <th className="px-5 py-3.5">Indicatif</th>
-                <th className="px-5 py-3.5">Devise</th>
-                <th className="px-5 py-3.5 text-right">Transfert Min</th>
-                <th className="px-5 py-3.5 text-right">Limite Journalière</th>
-                <th className="px-5 py-3.5 text-right">Limite Mensuelle</th>
+                <th className="px-6 py-4">Pays</th>
+                <th className="px-6 py-4">Indicatif</th>
+                <th className="px-6 py-4">Devise</th>
+                <th className="px-6 py-4 text-right">Transfert Min</th>
+                <th className="px-6 py-4 text-right">Limite Journalière</th>
+                <th className="px-6 py-4 text-right">Limite Mensuelle</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            <tbody className="divide-y divide-[#EDF2FA] dark:divide-[#182B4B]">
               {DEFAULT_COUNTRIES.map((c) => (
-                <tr key={c.code} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                  <td className="px-5 py-3.5 font-semibold text-[#0B1F3A] dark:text-slate-100">
-                    {c.name} ({c.code})
+                <tr key={c.code} className="hover:bg-[#F7FAFF] dark:hover:bg-[#122240]/60 transition-colors">
+                  <td className="px-6 py-4 font-semibold text-[#061224] dark:text-white">
+                    {c.name} <span className="text-xs font-mono text-[#6B7E9D]">({c.code})</span>
                   </td>
-                  <td className="px-5 py-3.5 font-mono text-slate-500 dark:text-slate-400">{c.dialCode}</td>
-                  <td className="px-5 py-3.5 text-slate-600 dark:text-slate-300">
+                  <td className="px-6 py-4 font-mono text-[#556682] dark:text-slate-400">{c.dialCode}</td>
+                  <td className="px-6 py-4 text-[#556682] dark:text-slate-300">
                     {c.currencyCode} · {c.currencyName}
                   </td>
-                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">
+                  <td className="px-6 py-4 text-right font-mono tabular-nums text-[#061224] dark:text-slate-200">
                     {formatMoney(c.minTransfer, c.currencyCode)}
                   </td>
-                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">
+                  <td className="px-6 py-4 text-right font-mono tabular-nums text-[#061224] dark:text-slate-200">
                     {formatMoney(c.dailyLimit, c.currencyCode)}
                   </td>
-                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">
+                  <td className="px-6 py-4 text-right font-mono tabular-nums text-[#061224] dark:text-slate-200">
                     {formatMoney(c.monthlyLimit, c.currencyCode)}
                   </td>
                 </tr>
@@ -211,38 +292,49 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
 
   if (page === 'pricing') {
     return (
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 py-14">
-        <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">
-          Tarifs et grilles de corridors
-        </h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          Frais clairs sans surcoût caché. Les conditions exactes sont affichées avant chaque confirmation.
-        </p>
+      <div className="max-w-[1240px] mx-auto px-4 sm:px-6 py-10 space-y-8">
+        <div className={heroBannerClass} style={heroBgStyle}>
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200">
+            Tarification transparente
+          </span>
+          <h1 className="mt-4 font-display text-3xl sm:text-5xl font-medium tracking-[-0.04em]">
+            Tarifs et grilles de corridors
+          </h1>
+          <p className="mt-3 text-sm sm:text-base text-sky-100/80 max-w-2xl">
+            Frais clairs sans surcoût caché. Les conditions exactes sont affichées avant chaque
+            confirmation.
+          </p>
+        </div>
 
-        <div className={`mt-8 ${surfaceCard} overflow-x-auto`}>
+        <div className={`${surfaceCard} overflow-x-auto`}>
           <table className="w-full text-left text-sm">
-            <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-200/75 dark:border-slate-800 text-xs font-medium text-slate-500 dark:text-slate-400">
+            <thead className="bg-[#F4F7FB] dark:bg-[#091529] night:bg-[#050D1E] border-b border-[#E2E9F5] dark:border-[#1C3154] text-[#556682] dark:text-slate-400">
               <tr>
-                <th className="px-5 py-3.5">Corridor</th>
-                <th className="px-5 py-3.5 text-right">Taux de change</th>
-                <th className="px-5 py-3.5 text-right">Frais fixe</th>
-                <th className="px-5 py-3.5 text-right">Pourcentage</th>
-                <th className="px-5 py-3.5 text-right">Plancher / Plafond</th>
+                <th className="px-6 py-4">Corridor</th>
+                <th className="px-6 py-4 text-right">Taux de change</th>
+                <th className="px-6 py-4 text-right">Frais fixe</th>
+                <th className="px-6 py-4 text-right">Pourcentage</th>
+                <th className="px-6 py-4 text-right">Plancher / Plafond</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            <tbody className="divide-y divide-[#EDF2FA] dark:divide-[#182B4B]">
               {DEFAULT_CORRIDORS.map((cor) => (
-                <tr key={cor.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/50 transition-colors">
-                  <td className="px-5 py-3.5 font-semibold text-[#0B1F3A] dark:text-slate-100">
+                <tr key={cor.id} className="hover:bg-[#F7FAFF] dark:hover:bg-[#122240]/60 transition-colors">
+                  <td className="px-6 py-4 font-semibold text-[#061224] dark:text-white">
                     {cor.fromCountry} ({cor.fromCurrency}) → {cor.toCountry} ({cor.toCurrency})
                   </td>
-                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">{cor.exchangeRate}</td>
-                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">
+                  <td className="px-6 py-4 text-right font-mono tabular-nums text-[#061224] dark:text-slate-200">
+                    {cor.exchangeRate}
+                  </td>
+                  <td className="px-6 py-4 text-right font-mono tabular-nums text-[#061224] dark:text-slate-200">
                     {formatMoney(cor.fixedFee, cor.fromCurrency)}
                   </td>
-                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-[#0B1F3A] dark:text-slate-200">{cor.percentFee}%</td>
-                  <td className="px-5 py-3.5 text-right font-mono tabular-nums text-slate-500 dark:text-slate-400">
-                    {formatMoney(cor.minFee, cor.fromCurrency)} / {formatMoney(cor.maxFee, cor.fromCurrency)}
+                  <td className="px-6 py-4 text-right font-mono tabular-nums font-semibold text-[#1565FF] dark:text-sky-400">
+                    {cor.percentFee}%
+                  </td>
+                  <td className="px-6 py-4 text-right font-mono tabular-nums text-[#556682] dark:text-slate-400">
+                    {formatMoney(cor.minFee, cor.fromCurrency)} /{' '}
+                    {formatMoney(cor.maxFee, cor.fromCurrency)}
                   </td>
                 </tr>
               ))}
@@ -273,19 +365,26 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
       },
     ];
     return (
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-14">
-        <div className="flex items-center gap-2 text-[#1D63ED] dark:text-blue-400 text-xs font-semibold mb-2">
-          <HelpCircle className="w-4 h-4" />
-          <span>Centre d’aide</span>
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+        <div className={heroBannerClass} style={heroBgStyle}>
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200">
+            <HelpCircle className="w-3.5 h-3.5" />
+            Centre d’aide
+          </span>
+          <h1 className="mt-4 font-display text-3xl sm:text-4xl font-medium tracking-[-0.035em]">
+            Questions fréquentes (FAQ)
+          </h1>
         </div>
-        <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">
-          Questions fréquentes (FAQ)
-        </h1>
-        <div className="mt-8 space-y-4">
+
+        <div className="space-y-4">
           {faqs.map((item) => (
-            <div key={item.q} className={`${surfaceCard} p-6`}>
-              <h3 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">{item.q}</h3>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{item.a}</p>
+            <div key={item.q} className={`${surfaceCard} p-6 sm:p-7`}>
+              <h3 className="font-display text-base font-semibold text-[#061224] dark:text-white">
+                {item.q}
+              </h3>
+              <p className="mt-2.5 text-sm text-[#556682] dark:text-slate-300 leading-relaxed">
+                {item.a}
+              </p>
             </div>
           ))}
         </div>
@@ -295,20 +394,29 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
 
   if (page === 'contact') {
     const fieldClass =
-      'w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 rounded-[12px] focus:bg-white dark:focus:bg-[#111829]';
+      'w-full px-4 py-3 text-sm border border-[#DCE5F4] dark:border-[#1E355C] bg-[#F4F7FB] dark:bg-[#091529] text-[#061224] dark:text-slate-100 rounded-[14px] focus:bg-white dark:focus:bg-[#0D1A30]';
     return (
-      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-14">
-        <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">
-          Contacter l’équipe BRIDGE
-        </h1>
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">
-          Une question commerciale, technique ou liée à la conformité ? Écrivez-nous directement.
-        </p>
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+        <div className={heroBannerClass} style={heroBgStyle}>
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200">
+            <Send className="w-3.5 h-3.5" />
+            Contact &amp; Support
+          </span>
+          <h1 className="mt-4 font-display text-3xl sm:text-4xl font-medium tracking-[-0.035em]">
+            Contacter l’équipe BRIDGE
+          </h1>
+          <p className="mt-2.5 text-sm text-sky-100/80">
+            Une question commerciale, technique ou liée à la conformité ? Écrivez-nous directement.
+          </p>
+        </div>
 
-        <form onSubmit={handleContactSubmit} className={`mt-8 ${surfaceCard} p-6 sm:p-8 space-y-4`}>
+        <form onSubmit={handleContactSubmit} className={`${surfaceCard} p-6 sm:p-8 space-y-5`}>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label htmlFor="contact-name" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label
+                htmlFor="contact-name"
+                className="block text-xs font-semibold text-[#556682] dark:text-slate-300 mb-1.5"
+              >
                 Nom complet
               </label>
               <input
@@ -321,7 +429,10 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
               />
             </div>
             <div>
-              <label htmlFor="contact-email" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+              <label
+                htmlFor="contact-email"
+                className="block text-xs font-semibold text-[#556682] dark:text-slate-300 mb-1.5"
+              >
                 Adresse e-mail
               </label>
               <input
@@ -336,7 +447,10 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
           </div>
 
           <div>
-            <label htmlFor="contact-subject" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+            <label
+              htmlFor="contact-subject"
+              className="block text-xs font-semibold text-[#556682] dark:text-slate-300 mb-1.5"
+            >
               Objet
             </label>
             <input
@@ -350,7 +464,10 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
           </div>
 
           <div>
-            <label htmlFor="contact-message" className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1.5">
+            <label
+              htmlFor="contact-message"
+              className="block text-xs font-semibold text-[#556682] dark:text-slate-300 mb-1.5"
+            >
               Message (minimum 10 caractères)
             </label>
             <textarea
@@ -364,12 +481,12 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
           </div>
 
           {contactState.error && (
-            <p className="text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-[12px] px-3.5 py-2.5">
+            <p className="text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-500/15 border border-rose-200 dark:border-rose-500/30 rounded-[14px] px-4 py-3">
               {contactState.error}
             </p>
           )}
           {contactState.ref && (
-            <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-[12px] px-3.5 py-2.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 rounded-[14px] px-4 py-3">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Message enregistré sous la référence {contactState.ref}.</span>
             </div>
@@ -378,7 +495,7 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
           <button
             type="submit"
             disabled={contactState.loading}
-            className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold bg-[#1D63ED] hover:bg-[#0B1F3A] dark:hover:bg-blue-500 text-white rounded-[12px] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-7 py-3.5 text-sm font-semibold rounded-full bridge-electric-btn cursor-pointer"
           >
             <Send className="w-4 h-4" />
             {contactState.loading ? 'Envoi en cours...' : 'Envoyer le message'}
@@ -445,17 +562,26 @@ export const MarketingPages: React.FC<MarketingPageProps> = ({ page, onNavigate 
 
   const legal = legalTitles[page] || legalTitles.terms;
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-14">
-      <div className="flex items-center gap-2 text-[#1D63ED] dark:text-blue-400 text-xs font-semibold mb-2">
-        <Shield className="w-4 h-4" />
-        <span>Document réglementaire</span>
+    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-10 space-y-8">
+      <div className={heroBannerClass} style={heroBgStyle}>
+        <span className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/10 px-3.5 py-1 text-xs font-semibold text-sky-200">
+          <Shield className="w-3.5 h-3.5" />
+          Document réglementaire
+        </span>
+        <h1 className="mt-4 font-display text-2xl sm:text-4xl font-medium tracking-[-0.035em]">
+          {legal.title}
+        </h1>
       </div>
-      <h1 className="font-display text-3xl font-semibold text-[#0B1F3A] dark:text-slate-100">{legal.title}</h1>
-      <div className={`mt-8 space-y-6 ${surfaceCard} p-6 sm:p-8`}>
+
+      <div className={`space-y-6 ${surfaceCard} p-6 sm:p-9`}>
         {legal.sections.map((sec) => (
           <div key={sec.h}>
-            <h2 className="font-display text-base font-semibold text-[#0B1F3A] dark:text-slate-100">{sec.h}</h2>
-            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{sec.p}</p>
+            <h2 className="font-display text-base font-semibold text-[#061224] dark:text-white">
+              {sec.h}
+            </h2>
+            <p className="mt-2 text-sm text-[#556682] dark:text-slate-300 leading-relaxed">
+              {sec.p}
+            </p>
           </div>
         ))}
       </div>

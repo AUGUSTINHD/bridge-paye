@@ -25,9 +25,18 @@ import { paymentService } from '../server/services/payments/PaymentService.ts';
 import { validatePaymentLinkForCheckout } from '../server/routes/api.ts';
 import { telegramDirectoryStore } from '../server/services/telegram/TelegramDirectoryStore.ts';
 import {
+  calculateAdminWithdrawalSummary,
   calculateEffectiveDepositSummary,
   calculateEffectiveWithdrawalSummary,
 } from '../src/lib/p2p.ts';
+import {
+  DEFAULT_WITHDRAWAL_COMMISSION_PERCENT,
+  MIN_DEPOSIT_AMOUNT_FCFA,
+  MIN_WITHDRAWAL_AMOUNT_FCFA,
+  calculateDepositBreakdown,
+  calculateWithdrawalBreakdown,
+  validateMinimumFcfaAmount,
+} from '../src/lib/fees.ts';
 
 let passed = 0;
 async function test(name: string, fn: () => void | Promise<void>) {
@@ -51,15 +60,17 @@ async function main() {
     assert.equal(summary.netCreditedToWallet, 7_000);
   });
 
-  await test('Withdrawal client fee is 0 (100% paid out to user)', () => {
+  await test('Withdrawal commission applies configured global rate and computes net payout accurately', () => {
     const summary = calculateEffectiveWithdrawalSummary(
       25_000,
       null,
-      { globalWithdrawalFeePercent: 2 } as never,
+      { withdrawalCommissionEnabled: true, globalWithdrawalFeePercent: 2 } as never,
     );
-    assert.equal(summary.fee, 0);
+    assert.equal(summary.fee, 500);
+    assert.equal(summary.bridgeCommission, 500);
     assert.equal(summary.platformFee, 500);
-    assert.equal(summary.netPayout, 25_000);
+    assert.equal(summary.netPayout, 24_500);
+    assert.equal(summary.totalDebit, 25_000);
   });
 
   // 2. Provider confidentiality / error sanitization
@@ -769,6 +780,233 @@ async function main() {
       loadProjectEnv({ force: true });
       fs.rmSync(tmpCwdDir, { recursive: true, force: true });
       fs.rmSync(tmpIsolatedDir, { recursive: true, force: true });
+    }
+  });
+
+  // 19. Strict 500 FCFA minimum enforcement for both deposits and withdrawals
+  await test('validateMinimumFcfaAmount strictly blocks < 500 FCFA and accepts >= 500 FCFA', () => {
+    assert.equal(MIN_DEPOSIT_AMOUNT_FCFA, 500);
+    assert.equal(MIN_WITHDRAWAL_AMOUNT_FCFA, 500);
+
+    assert.equal(validateMinimumFcfaAmount(0, 'XAF', 'DEPOSIT', null).valid, false);
+    assert.equal(validateMinimumFcfaAmount(200, 'XAF', 'DEPOSIT', null).valid, false);
+    assert.equal(validateMinimumFcfaAmount(499, 'XAF', 'DEPOSIT', null).valid, false);
+    assert.equal(validateMinimumFcfaAmount(500, 'XAF', 'DEPOSIT', null).valid, true);
+    assert.equal(validateMinimumFcfaAmount(10_000, 'XOF', 'DEPOSIT', null).valid, true);
+
+    assert.equal(validateMinimumFcfaAmount(200, 'XAF', 'WITHDRAWAL', null).valid, false);
+    assert.equal(validateMinimumFcfaAmount(499, 'XAF', 'WITHDRAWAL', null).valid, false);
+    assert.equal(validateMinimumFcfaAmount(500, 'XAF', 'WITHDRAWAL', null).valid, true);
+
+    // Lower configured values must never bypass the 500 FCFA floor
+    assert.equal(
+      validateMinimumFcfaAmount(300, 'XAF', 'DEPOSIT', { minDepositAmount: 100 }).valid,
+      false,
+    );
+    // Higher admin-configured minimum is respected
+    assert.equal(
+      validateMinimumFcfaAmount(750, 'XAF', 'WITHDRAWAL', { minWithdrawalAmount: 1000 }).valid,
+      false,
+    );
+    assert.equal(
+      validateMinimumFcfaAmount(1000, 'XAF', 'WITHDRAWAL', { minWithdrawalAmount: 1000 }).valid,
+      true,
+    );
+  });
+
+  // 20. Default 7% BRIDGE withdrawal commission, global rate customization, and global disable
+  await test('BRIDGE withdrawal commission defaults to 7% (10 000 -> 700 / 9 300), supports custom global rate and disable', () => {
+    assert.equal(DEFAULT_WITHDRAWAL_COMMISSION_PERCENT, 7);
+
+    const def = calculateWithdrawalBreakdown(10_000, null, null);
+    assert.equal(def.commissionEnabled, true);
+    assert.equal(def.feePercent, 7);
+    assert.equal(def.fee, 700);
+    assert.equal(def.netPayout, 9_300);
+    assert.equal(def.totalDebit, 10_000);
+    assert.equal(def.source, 'GLOBAL');
+
+    // Legacy pre-upgrade settings (1.5% without withdrawalCommissionEnabled) automatically use 7% default
+    const legacy = calculateWithdrawalBreakdown(10_000, null, { globalWithdrawalFeePercent: 1.5 });
+    assert.equal(legacy.feePercent, 7);
+    assert.equal(legacy.fee, 700);
+    assert.equal(legacy.netPayout, 9_300);
+
+    // Admin custom global rate (5%)
+    const customGlobal = calculateWithdrawalBreakdown(10_000, null, {
+      withdrawalCommissionEnabled: true,
+      globalWithdrawalFeePercent: 5,
+    });
+    assert.equal(customGlobal.feePercent, 5);
+    assert.equal(customGlobal.fee, 500);
+    assert.equal(customGlobal.netPayout, 9_500);
+
+    // Admin disables global withdrawal commission
+    const disabled = calculateWithdrawalBreakdown(10_000, null, {
+      withdrawalCommissionEnabled: false,
+      globalWithdrawalFeePercent: 7,
+    });
+    assert.equal(disabled.commissionEnabled, false);
+    assert.equal(disabled.feePercent, 0);
+    assert.equal(disabled.fee, 0);
+    assert.equal(disabled.netPayout, 10_000);
+    assert.equal(disabled.source, 'DISABLED');
+  });
+
+  // 21. Per-user withdrawal commission priority, isolation, and exemption
+  await test('Per-user withdrawal commission overrides global rate without affecting other users and supports 0% exemption', () => {
+    const globalSettings = { withdrawalCommissionEnabled: true, globalWithdrawalFeePercent: 7 };
+
+    const vipUser = calculateWithdrawalBreakdown(
+      10_000,
+      { customWithdrawalCommissionEnabled: true, customWithdrawalFeePercent: 3 },
+      globalSettings,
+    );
+    assert.equal(vipUser.feePercent, 3);
+    assert.equal(vipUser.fee, 300);
+    assert.equal(vipUser.netPayout, 9_700);
+    assert.equal(vipUser.source, 'USER_CUSTOM');
+
+    const exemptUser = calculateWithdrawalBreakdown(
+      10_000,
+      { customWithdrawalCommissionEnabled: false, customWithdrawalFeePercent: 7 },
+      globalSettings,
+    );
+    assert.equal(exemptUser.commissionEnabled, false);
+    assert.equal(exemptUser.fee, 0);
+    assert.equal(exemptUser.netPayout, 10_000);
+    assert.equal(exemptUser.source, 'USER_DISABLED');
+
+    // Standard user remains strictly at global 7%
+    const regularUser = calculateWithdrawalBreakdown(10_000, {}, globalSettings);
+    assert.equal(regularUser.feePercent, 7);
+    assert.equal(regularUser.fee, 700);
+    assert.equal(regularUser.netPayout, 9_300);
+  });
+
+  // 22. Deposit fees: disabled default, global %/FIXED, per-method, per-user override, and aggregator separation
+  await test('Deposit fee engine supports disabled default, global %/FIXED, per-method, per-user priority, and separates providerFee', () => {
+    // Disabled by default -> 0 BRIDGE fee, aggregator fee tracked separately without double deduction
+    const defDep = calculateDepositBreakdown(10_000, 'MTN_MOMO', null, {
+      depositFeeEnabled: false,
+      depositProviderFeePercent: 5,
+    });
+    assert.equal(defDep.feeEnabled, false);
+    assert.equal(defDep.bridgeFee, 0);
+    assert.equal(defDep.providerFee, 500);
+    assert.equal(defDep.netAfterFee, 10_000);
+    assert.equal(defDep.netCreditedToWallet, 10_000);
+
+    // Global % BRIDGE deposit fee (2%) + separate aggregator fee (5%) -> only BRIDGE fee (200) deducted
+    const globalPct = calculateDepositBreakdown(10_000, 'MTN_MOMO', null, {
+      depositFeeEnabled: true,
+      depositFeeMode: 'PERCENT',
+      globalDepositFeePercent: 2,
+      depositProviderFeePercent: 5,
+    });
+    assert.equal(globalPct.bridgeFee, 200);
+    assert.equal(globalPct.providerFee, 500);
+    assert.equal(globalPct.netAfterFee, 9_800);
+    assert.equal(globalPct.source, 'GLOBAL');
+
+    // Global FIXED BRIDGE deposit fee (300 FCFA) + debt deduction (1 000 FCFA)
+    const globalFixed = calculateDepositBreakdown(
+      10_000,
+      'ORANGE_MONEY',
+      null,
+      {
+        depositFeeEnabled: true,
+        depositFeeMode: 'FIXED',
+        globalDepositFeeFixed: 300,
+        depositProviderFeePercent: 5,
+      },
+      1_000,
+    );
+    assert.equal(globalFixed.bridgeFee, 300);
+    assert.equal(globalFixed.netAfterFee, 9_700);
+    assert.equal(globalFixed.debtDeducted, 1_000);
+    assert.equal(globalFixed.netCreditedToWallet, 8_700);
+
+    // Per-method override (CARD = 3%) beats global (2%)
+    const methodRule = calculateDepositBreakdown(10_000, 'CARD', null, {
+      depositFeeEnabled: true,
+      depositFeeMode: 'PERCENT',
+      globalDepositFeePercent: 2,
+      depositMethodFees: {
+        CARD: { enabled: true, mode: 'PERCENT', percent: 3, fixed: 0, providerFeePercent: 3.5 },
+      },
+    });
+    assert.equal(methodRule.bridgeFee, 300);
+    assert.equal(methodRule.providerFee, 350);
+    assert.equal(methodRule.source, 'METHOD');
+
+    // Per-user override (1% custom) beats per-method (3%) and global (2%)
+    const userOverride = calculateDepositBreakdown(
+      10_000,
+      'CARD',
+      { customDepositFeeEnabled: true, customDepositFeeMode: 'PERCENT', customDepositFeePercent: 1 },
+      {
+        depositFeeEnabled: true,
+        depositFeeMode: 'PERCENT',
+        globalDepositFeePercent: 2,
+        depositMethodFees: {
+          CARD: { enabled: true, mode: 'PERCENT', percent: 3, fixed: 0, providerFeePercent: 3.5 },
+        },
+      },
+    );
+    assert.equal(userOverride.bridgeFee, 100);
+    assert.equal(userOverride.source, 'USER_CUSTOM');
+
+    // Per-user explicit exemption beats global & method rules
+    const userExempt = calculateDepositBreakdown(
+      10_000,
+      'CARD',
+      { customDepositFeeEnabled: false },
+      {
+        depositFeeEnabled: true,
+        depositFeeMode: 'PERCENT',
+        globalDepositFeePercent: 2,
+      },
+    );
+    assert.equal(userExempt.feeEnabled, false);
+    assert.equal(userExempt.bridgeFee, 0);
+    assert.equal(userExempt.netCreditedToWallet, 10_000);
+    assert.equal(userExempt.source, 'USER_DISABLED');
+  });
+
+  // 23. Admin revenue withdrawal validation (>= 500 FCFA, <= available revenue balance, 0% BRIDGE fee)
+  await test('calculateAdminWithdrawalSummary enforces >= 500 FCFA minimum, balance cap, and 0% commission', () => {
+    assert.equal(calculateAdminWithdrawalSummary(0, 50_000).valid, false);
+    assert.equal(calculateAdminWithdrawalSummary(499, 50_000).valid, false);
+    assert.equal(calculateAdminWithdrawalSummary(60_000, 50_000).valid, false);
+
+    const ok = calculateAdminWithdrawalSummary(12_500, 50_000);
+    assert.equal(ok.valid, true);
+    assert.equal(ok.fee, 0);
+    assert.equal(ok.netPayout, 12_500);
+    assert.equal(ok.remainingBalance, 37_500);
+  });
+
+  // 25. Upstream gateway customer.email always routes to merchant email (never end-user email)
+  await test('BridgePayConfig.customerNotificationEmail defaults to merchant email and respects BRIDGE_PAY_CUSTOMER_EMAIL', () => {
+    const keys = ['BRIDGE_PAY_CUSTOMER_EMAIL', 'SASPAY_CUSTOMER_EMAIL', 'EMAIL_SUPPORT'] as const;
+    const saved: Record<string, string | undefined> = {};
+    for (const k of keys) {
+      saved[k] = process.env[k];
+      delete process.env[k];
+    }
+    try {
+      const defCfg = getPaymentConfig().bridgePay;
+      assert.equal(defCfg.customerNotificationEmail, 'entcheuaugustin@gmail.com');
+
+      process.env.BRIDGE_PAY_CUSTOMER_EMAIL = 'merchant-alerts@bridge-paye.com';
+      const customCfg = getPaymentConfig().bridgePay;
+      assert.equal(customCfg.customerNotificationEmail, 'merchant-alerts@bridge-paye.com');
+    } finally {
+      for (const k of keys) {
+        if (saved[k] === undefined) delete process.env[k];
+        else process.env[k] = saved[k];
+      }
     }
   });
 

@@ -9,39 +9,38 @@ export const BrigeLogo: React.FC<BrigeLogoProps> = ({ variant = 'dark', size = '
   const textColor =
     variant === 'light'
       ? 'text-white'
-      : 'text-[#0B1F3A] dark:text-white night:text-slate-100';
+      : 'text-[#061224] dark:text-white night:text-slate-100';
   const iconSize = size === 'sm' ? 'h-7 w-7' : size === 'lg' ? 'h-10 w-10' : 'h-8 w-8';
-  const fontSize = size === 'sm' ? 'text-lg' : size === 'lg' ? 'text-2xl' : 'text-xl';
+  const fontSize = size === 'sm' ? 'text-[17px]' : size === 'lg' ? 'text-2xl' : 'text-[19px]';
 
   return (
     <span className="inline-flex items-center gap-2.5 whitespace-nowrap shrink-0 select-none">
-      <svg
-        viewBox="0 0 36 36"
-        fill="none"
-        className={iconSize}
-        aria-hidden="true"
+      <span
+        className={`${iconSize} inline-flex items-center justify-center rounded-[11px] shadow-[0_6px_16px_rgba(21,101,255,0.34)]`}
+        style={{
+          backgroundImage:
+            variant === 'light'
+              ? 'linear-gradient(145deg, #38BDF8 0%, #1565FF 55%, #0A43C4 100%)'
+              : 'linear-gradient(145deg, #1E78FF 0%, #1565FF 55%, #0935B8 100%)',
+        }}
       >
-        <rect
-          width="36"
-          height="36"
-          rx="10"
-          className={variant === 'light' ? 'fill-[#1D63ED]' : 'fill-[#0B1F3A] dark:fill-[#1D63ED] night:fill-[#1D63ED]'}
-        />
-        <path
-          d="M9 22.5C9 16.701 13.0294 12 18 12C22.9706 12 27 16.701 27 22.5"
-          stroke="#FFFFFF"
-          strokeWidth="2.4"
-          strokeLinecap="round"
-        />
-        <path
-          d="M12.5 22.5C12.5 18.9101 14.9624 16 18 16C21.0376 16 23.5 18.9101 23.5 22.5"
-          stroke="#60A5FA"
-          strokeWidth="2.1"
-          strokeLinecap="round"
-        />
-        <line x1="8" y1="24.5" x2="28" y2="24.5" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" />
-      </svg>
-      <span className={`font-display font-bold tracking-tight ${fontSize} ${textColor}`}>
+        <svg viewBox="0 0 24 24" fill="none" className="h-[58%] w-[58%]" aria-hidden="true">
+          <path
+            d="M4 16.2C6.4 10.6 9.8 7.8 12 7.8C14.2 7.8 17.6 10.6 20 16.2"
+            stroke="#FFFFFF"
+            strokeWidth="2.35"
+            strokeLinecap="round"
+          />
+          <path
+            d="M7.6 16.2C8.9 13 10.4 11.4 12 11.4C13.6 11.4 15.1 13 16.4 16.2"
+            stroke="#BAE6FD"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          <line x1="3.2" y1="16.4" x2="20.8" y2="16.4" stroke="#FFFFFF" strokeWidth="2.1" strokeLinecap="round" />
+        </svg>
+      </span>
+      <span className={`font-display font-bold tracking-[-0.03em] ${fontSize} ${textColor}`}>
         BRIDGE
       </span>
     </span>

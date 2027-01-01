@@ -8,9 +8,11 @@
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "firstName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "lastName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "fullName": { "type": "string", "maxLength": 160 },
         "email": { "type": "string", "format": "email", "maxLength": 160 },
         "phone": { "type": "string", "maxLength": 32 },
         "country": { "type": "string", "maxLength": 8 },
+        "currency": { "type": "string", "maxLength": 8 },
         "city": { "type": "string", "maxLength": 80 },
         "birthDate": { "type": "string", "maxLength": 20 },
         "referralCode": { "type": "string", "maxLength": 32 },
@@ -26,7 +28,11 @@
         "withdrawalsDisabled": { "type": "boolean" },
         "balanceFrozen": { "type": "boolean" },
         "customDepositFeePercent": { "type": "number" },
+        "customDepositFeeEnabled": { "type": "boolean" },
+        "customDepositFeeMode": { "type": "string", "enum": ["PERCENT", "FIXED"] },
+        "customDepositFeeFixed": { "type": "number" },
         "customWithdrawalFeePercent": { "type": "number" },
+        "customWithdrawalCommissionEnabled": { "type": "boolean" },
         "adminCommissionPercent": { "type": "number" },
         "unverifiedWithdrawalsCount": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" },
@@ -49,6 +55,22 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "displayName", "payCode", "emailHash", "country", "primaryCurrency", "updatedAt"]
+    },
+    "AuthDirectoryEntry": {
+      "title": "AuthDirectoryEntry",
+      "description": "Hashed identifier lookup record preventing duplicate accounts and enabling phone login without listing PII",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["EMAIL", "PHONE"] },
+        "identifierHash": { "type": "string", "maxLength": 64 },
+        "loginEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "country": { "type": "string", "maxLength": 8 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "kind", "identifierHash", "loginEmail", "uid", "country", "createdAt", "updatedAt"]
     },
     "Wallet": {
       "title": "Wallet",
@@ -118,6 +140,12 @@
         "debtDeducted": { "type": "number" },
         "providerFee": { "type": "number" },
         "adminFeeRecipientId": { "type": "string", "maxLength": 128 },
+        "commissionRate": { "type": "number" },
+        "commissionSource": { "type": "string", "maxLength": 32 },
+        "bridgeFeeType": { "type": "string", "enum": ["WITHDRAWAL_COMMISSION", "DEPOSIT_FEE"] },
+        "providerReference": { "type": "string", "maxLength": 128 },
+        "fxSource": { "type": "string", "maxLength": 64 },
+        "fxRateTimestamp": { "type": "string", "maxLength": 40 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -374,7 +402,19 @@
         "minTransfer": { "type": "number" },
         "maxTransfer": { "type": "number" },
         "dailyLimit": { "type": "number" },
-        "monthlyLimit": { "type": "number" }
+        "monthlyLimit": { "type": "number" },
+        "minDeposit": { "type": "number" },
+        "maxDeposit": { "type": "number" },
+        "minWithdrawal": { "type": "number" },
+        "maxWithdrawal": { "type": "number" },
+        "depositMethods": { "type": "array", "items": { "type": "string" } },
+        "withdrawalMethods": { "type": "array", "items": { "type": "string" } },
+        "receiveMethods": { "type": "array", "items": { "type": "string" } },
+        "sendMethods": { "type": "array", "items": { "type": "string" } },
+        "allowedCurrencies": { "type": "array", "items": { "type": "string" } },
+        "depositFeePercent": { "type": "number" },
+        "withdrawalFeePercent": { "type": "number" },
+        "transferFeePercent": { "type": "number" }
       },
       "required": ["code", "name", "currencyCode", "currencyName", "dialCode", "active", "minTransfer", "maxTransfer", "dailyLimit", "monthlyLimit"]
     },
@@ -465,6 +505,13 @@
         "autoApproveLowRiskWithdrawalLimit": { "type": "number" },
         "withdrawalsGloballyBlocked": { "type": "boolean" },
         "globalWithdrawalBlockedMessage": { "type": "string", "maxLength": 240 },
+        "minDepositAmount": { "type": "number" },
+        "minWithdrawalAmount": { "type": "number" },
+        "withdrawalCommissionEnabled": { "type": "boolean" },
+        "depositFeeEnabled": { "type": "boolean" },
+        "depositFeeMode": { "type": "string", "enum": ["PERCENT", "FIXED"] },
+        "globalDepositFeeFixed": { "type": "number" },
+        "depositMethodFees": { "type": "object" },
         "depositProviderFeePercent": { "type": "number" },
         "globalDepositFeePercent": { "type": "number" },
         "globalTransferFeePercent": { "type": "number" },
@@ -484,6 +531,10 @@
     "/public_pay_profiles/{userId}": {
       "schema": { "$ref": "#/entities/PublicPayProfile" },
       "description": "Sanitized P2P & QR payment directory indexed by Firebase UID"
+    },
+    "/auth_directory/{keyHash}": {
+      "schema": { "$ref": "#/entities/AuthDirectoryEntry" },
+      "description": "Exact-hash lookup directory for duplicate account prevention and phone login"
     },
     "/wallets/{userId}": {
       "schema": { "$ref": "#/entities/Wallet" },

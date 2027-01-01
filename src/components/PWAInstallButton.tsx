@@ -16,10 +16,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
 
   const baseClass =
     variant === 'sidebar'
-      ? 'w-full flex items-center gap-2.5 px-3 py-2.5 text-xs font-semibold text-[#1D63ED] dark:text-blue-400 bg-[#EEF4FF] dark:bg-[#1D63ED]/15 hover:bg-blue-100/80 dark:hover:bg-[#1D63ED]/25 rounded-[12px] cursor-pointer transition-colors'
+      ? 'w-full flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-semibold text-[#38BDF8] bg-white/10 hover:bg-white/15 border border-white/10 rounded-full cursor-pointer transition-colors'
       : variant === 'card'
-        ? 'inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#0B1F3A] transition-colors cursor-pointer'
-        : 'hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border border-slate-200/80 dark:border-slate-700 night:border-[#192847] bg-white dark:bg-[#111829] night:bg-[#0A1122] text-[#0B1F3A] dark:text-slate-100 rounded-[12px] hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer whitespace-nowrap';
+        ? 'inline-flex items-center justify-center gap-2 px-5 py-2.5 text-xs font-semibold bg-[#1565FF] text-white rounded-full hover:bg-[#0D4FD6] transition-colors cursor-pointer shadow-[0_8px_20px_rgba(21,101,255,0.26)]'
+        : 'hidden sm:inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold border border-[#DCE5F4] dark:border-[#1E3354] night:border-[#1A2D50] bg-white dark:bg-[#0D1A30] night:bg-[#081226] text-[#061224] dark:text-slate-100 rounded-full hover:bg-[#F4F7FB] dark:hover:bg-[#132544] transition-colors cursor-pointer whitespace-nowrap';
 
   if (isInstallable) {
     return (
@@ -39,16 +39,16 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
         </button>
 
         {showIOSGuide && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4">
-            <div className="w-full max-w-sm rounded-2xl bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 p-6 shadow-xl text-left">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#061224]/75 backdrop-blur-sm p-4">
+            <div className="w-full max-w-sm rounded-[26px] bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-[#E2E9F5] dark:border-[#1B2F52] p-6 shadow-2xl text-left">
               <div className="flex items-start justify-between gap-3">
-                <h3 className="text-base font-bold text-[#0B1F3A] dark:text-slate-100">
+                <h3 className="font-display text-base font-bold text-[#061224] dark:text-slate-100">
                   Installer BRIDGE sur iPhone / iPad
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="p-1.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-[#F4F7FB] dark:hover:bg-[#132544] cursor-pointer"
                   aria-label="Fermer"
                 >
                   <X className="w-4 h-4" />
@@ -62,7 +62,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
-                className="mt-5 w-full rounded-xl bg-[#0B1F3A] dark:bg-[#1D63ED] py-2.5 text-xs font-bold text-white cursor-pointer"
+                className="mt-5 w-full rounded-full bg-[#1565FF] hover:bg-[#0D4FD6] py-2.5 text-xs font-bold text-white cursor-pointer"
               >
                 Compris
               </button>
@@ -84,7 +84,7 @@ export const OfflineIndicator: React.FC = () => {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-16 lg:bottom-4 left-4 z-50 flex items-center gap-2 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white shadow-lg"
+      className="fixed bottom-16 lg:bottom-4 left-4 z-50 flex items-center gap-2 rounded-full bg-amber-600 px-4 py-2 text-xs font-semibold text-white shadow-lg"
     >
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
       <span>Hors ligne — données en cache affichées</span>

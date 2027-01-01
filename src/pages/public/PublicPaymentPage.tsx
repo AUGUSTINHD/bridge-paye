@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import {
-  CheckCircle2,
   Lock,
   CreditCard,
   AlertCircle,
@@ -56,7 +55,6 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
   const [method, setMethod] = useState(CHANNEL_OPTIONS[0]?.id || 'MTN_MOMO');
   const [payerName, setPayerName] = useState('');
   const [payerPhone, setPayerPhone] = useState('');
-  const [payerEmail, setPayerEmail] = useState('');
   const [paying, setPaying] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -224,7 +222,6 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
           method,
           payerName: payerName.trim(),
           payerPhone: payerPhone.trim(),
-          payerEmail: payerEmail.trim(),
         }),
       });
       const data = await res.json();
@@ -247,21 +244,24 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
     }
   };
 
+  const inputClass =
+    'w-full px-4 py-3 text-sm text-[#061224] dark:text-white night:text-[#E8F0FF] placeholder:text-slate-400 border border-[#DCE5F4] dark:border-[#1E3354] night:border-[#1A2D50] rounded-[14px] bg-[#F4F7FB] dark:bg-[#091426] night:bg-[#050C1B] focus:bg-white dark:focus:bg-[#0D1A30] focus:border-[#1565FF] focus:outline-none transition-colors';
+
   return (
-    <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0A0F1D] night:bg-[#040814] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] py-8 sm:py-14 px-4">
+    <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#071121] night:bg-[#030916] text-[#061224] dark:text-slate-100 night:text-[#E8F0FF] py-8 sm:py-14 px-4">
       <div className="max-w-xl mx-auto bridge-fade-up">
         <div className="flex items-center justify-between mb-6">
           <button type="button" onClick={() => onNavigate('/')} className="cursor-pointer">
             <BrigeLogo size="md" />
           </button>
-          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#0D1A30] border border-[#E2E9F5] dark:border-[#1B2F52] text-xs font-semibold text-slate-600 dark:text-slate-300 shadow-xs">
             <Lock className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             Paiement sécurisé BRIDGE
           </span>
         </div>
 
         {loading && (
-          <div className="bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[22px] p-7 space-y-4 shadow-[0_8px_30px_rgba(11,31,58,0.05)]">
+          <div className="bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] rounded-[28px] p-7 space-y-4 shadow-[0_20px_50px_rgba(6,18,36,0.08)]">
             <BridgeSkeleton className="h-5 w-1/3" />
             <BridgeSkeleton className="h-8 w-2/3" />
             <BridgeSkeleton className="h-16 w-full" />
@@ -271,14 +271,16 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
         )}
 
         {!loading && error && !link && (
-          <div className="bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[22px] p-8 text-center shadow-[0_8px_30px_rgba(11,31,58,0.05)]">
-            <AlertCircle className="w-9 h-9 text-red-600 dark:text-red-400 mx-auto mb-3" />
-            <h1 className="font-display text-xl font-semibold">Lien indisponible</h1>
+          <div className="bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] rounded-[28px] p-8 text-center shadow-[0_20px_50px_rgba(6,18,36,0.08)]">
+            <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-4">
+              <AlertCircle className="w-7 h-7" />
+            </div>
+            <h1 className="font-display text-xl font-bold">Lien indisponible</h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{error}</p>
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="mt-5 px-5 py-2.5 text-sm font-semibold bg-[#1D63ED] hover:bg-[#0B1F3A] text-white rounded-[12px] cursor-pointer transition-colors"
+              className="mt-6 px-6 py-3 text-sm font-semibold bg-[#1565FF] hover:bg-[#0D4FD6] text-white rounded-full cursor-pointer transition-colors shadow-[0_8px_20px_rgba(21,101,255,0.28)]"
             >
               Retour à l’accueil BRIDGE
             </button>
@@ -286,7 +288,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
         )}
 
         {!loading && link && receipt && (
-          <div className="bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[22px] p-6 sm:p-8 space-y-5 shadow-[0_8px_30px_rgba(11,31,58,0.05)]">
+          <div className="bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] rounded-[28px] p-6 sm:p-8 space-y-5 shadow-[0_24px_60px_rgba(6,18,36,0.09)]">
             <PaymentProgressSteps
               activeStep={receipt.status === 'COMPLETED' ? 3 : 2}
               status={receipt.status}
@@ -312,7 +314,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
             />
 
             {receipt.status === 'PENDING' && receipt.checkoutUrl && (
-              <div className="p-4 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl space-y-2.5">
+              <div className="p-4 bg-[#EEF4FF] dark:bg-[#1565FF]/15 border border-[#C7DCFF] dark:border-[#1565FF]/35 rounded-[18px] space-y-2.5">
                 <p className="text-xs text-slate-700 dark:text-blue-100">
                   Finalisez votre règlement par carte bancaire via notre page sécurisée :
                 </p>
@@ -320,7 +322,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                   href={receipt.checkoutUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold bg-[#1D63ED] hover:bg-blue-500 text-white rounded-xl"
+                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-bold bg-[#1565FF] hover:bg-[#0D4FD6] text-white rounded-full shadow-[0_6px_16px_rgba(21,101,255,0.28)]"
                 >
                   <CreditCard className="w-4 h-4" />
                   Finaliser le paiement
@@ -328,11 +330,11 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
               </div>
             )}
 
-            <div className="border-t border-b border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] py-4 space-y-2.5 text-sm">
+            <div className="border-t border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] py-4 space-y-2.5 text-sm">
               {receipt.status === 'PENDING' && !receipt.checkoutUrl && (
-                <div className="p-4 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 rounded-xl text-xs text-blue-950 dark:text-blue-100 space-y-1.5">
+                <div className="p-4 bg-[#EEF4FF] dark:bg-[#1565FF]/15 border border-[#C7DCFF] dark:border-[#1565FF]/35 rounded-[18px] text-xs text-[#061224] dark:text-blue-100 space-y-1.5">
                   <p className="font-semibold flex items-center gap-2">
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#1D63ED] dark:text-blue-400 shrink-0" />
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#1565FF] dark:text-sky-400 shrink-0" />
                     Détection et crédit automatiques actifs — aucune action requise après validation.
                   </p>
                   <p className="opacity-90">
@@ -376,16 +378,16 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                   {CHANNEL_OPTIONS.find((m) => m.id === receipt.method)?.label || receipt.method}
                 </span>
               </div>
-              <div className="flex justify-between items-center pt-2 border-t border-slate-100 dark:border-slate-800">
+              <div className="flex justify-between items-center pt-3 border-t border-[#E2E9F5] dark:border-[#1B2F52]">
                 <span className="font-semibold">Montant</span>
-                <span className="font-mono font-bold text-lg text-[#0B1F3A] dark:text-slate-100 tabular-nums">
+                <span className="font-mono font-extrabold text-xl text-[#061224] dark:text-white tabular-nums">
                   {formatMoney(receipt.amount, receipt.currency)}
                 </span>
               </div>
             </div>
 
             {error && (
-              <p className="text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl px-3.5 py-2.5">
+              <p className="text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-[14px] px-4 py-3">
                 {error}
               </p>
             )}
@@ -396,7 +398,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                   type="button"
                   disabled={verifying}
                   onClick={() => void verifyPayment(receipt.providerReference, false)}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold text-[#061224] dark:text-slate-200 border border-[#DCE5F4] dark:border-[#1E3354] rounded-full hover:bg-[#F4F7FB] dark:hover:bg-[#132544] disabled:opacity-60 cursor-pointer"
                 >
                   <RefreshCw className={`w-3.5 h-3.5 ${verifying ? 'animate-spin' : ''}`} />
                   {verifying ? 'Actualisation...' : 'Actualiser le statut'}
@@ -405,7 +407,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold border border-slate-300 dark:border-slate-700 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold border border-[#DCE5F4] dark:border-[#1E3354] rounded-full hover:bg-[#F4F7FB] dark:hover:bg-[#132544] cursor-pointer"
                 >
                   <Printer className="w-4 h-4" />
                   Imprimer le reçu
@@ -417,7 +419,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                     setReceipt(null);
                     setError(null);
                   }}
-                  className="px-4 py-2.5 text-xs font-bold bg-[#1D63ED] text-white rounded-xl cursor-pointer"
+                  className="px-5 py-2.5 text-xs font-bold bg-[#1565FF] hover:bg-[#0D4FD6] text-white rounded-full cursor-pointer"
                 >
                   Réessayer
                 </button>
@@ -426,7 +428,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
               <button
                 type="button"
                 onClick={() => onNavigate('/')}
-                className="px-4 py-2.5 text-xs font-semibold bg-[#0B1F3A] dark:bg-slate-800 text-white rounded-xl cursor-pointer"
+                className="px-5 py-2.5 text-xs font-semibold bg-[#061224] dark:bg-[#132544] text-white rounded-full hover:bg-[#0C234B] cursor-pointer"
               >
                 Terminer
               </button>
@@ -435,9 +437,9 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
         )}
 
         {!loading && link && !receipt && (
-          <div className="bg-white dark:bg-[#111829] night:bg-[#0A1122] border border-slate-200/75 dark:border-slate-800 night:border-[#192847] rounded-[22px] overflow-hidden shadow-[0_8px_30px_rgba(11,31,58,0.05)] dark:shadow-none">
+          <div className="bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] rounded-[28px] overflow-hidden shadow-[0_24px_60px_rgba(6,18,36,0.09)] dark:shadow-none">
             {link.imageUrl && (
-              <div className="h-44 bg-slate-100 dark:bg-slate-800 border-b border-slate-200/75 dark:border-slate-800">
+              <div className="h-44 bg-slate-100 dark:bg-slate-800 border-b border-[#E2E9F5] dark:border-[#1B2F52]">
                 <img
                   src={link.imageUrl}
                   alt={link.title}
@@ -447,27 +449,39 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
               </div>
             )}
 
-            <div className="p-6 sm:p-8">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-xs font-semibold text-[#1D63ED] dark:text-blue-400">
+            {/* Midnight Navy Executive Merchant Header */}
+            <div className="relative overflow-hidden bg-gradient-to-br from-[#061224] via-[#0A1E3D] to-[#0E2C5E] px-6 sm:px-8 py-6 text-white">
+              <div className="pointer-events-none absolute -top-12 -right-12 w-44 h-44 rounded-full bg-[#1565FF]/30 blur-3xl" />
+              <div className="relative flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center px-3 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-semibold text-[#38BDF8]">
                   {link.sellerName}
-                </p>
+                </span>
                 {link.expiresAt && !isExpired && (
-                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                  <span className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-100/80">
                     <Clock3 className="w-3.5 h-3.5" />
                     Expire le {new Date(link.expiresAt).toLocaleDateString('fr-FR')}
                   </span>
                 )}
               </div>
-              <h1 className="mt-1.5 font-display text-2xl font-semibold">{link.title}</h1>
+              <h1 className="relative mt-3 font-display text-2xl font-bold tracking-tight">{link.title}</h1>
               {link.description && (
-                <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+                <p className="relative mt-1.5 text-sm text-blue-100/80 leading-relaxed">
                   {link.description}
                 </p>
               )}
+              {!isUnavailable && (
+                <div className="relative mt-5 pt-4 border-t border-white/15 flex items-baseline justify-between gap-3">
+                  <span className="text-xs font-medium text-blue-100/75">Total à régler</span>
+                  <span className="font-mono text-2xl sm:text-[28px] font-extrabold tracking-tight tabular-nums text-white">
+                    {formatMoney(totalAmount, link.currency)}
+                  </span>
+                </div>
+              )}
+            </div>
 
+            <div className="p-6 sm:p-8">
               {isUnavailable ? (
-                <div className="mt-6 p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-xl text-sm text-amber-800 dark:text-amber-300">
+                <div className="p-4 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-[16px] text-sm text-amber-800 dark:text-amber-300">
                   {isSingleUsed
                     ? 'Ce lien à usage unique a déjà été payé et ne peut plus être réutilisé.'
                     : isExpired
@@ -475,7 +489,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                       : 'Ce lien de paiement n’est plus actif.'}
                 </div>
               ) : (
-                <form onSubmit={handlePay} className="mt-6 space-y-4">
+                <form onSubmit={handlePay} className="space-y-5">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
                       {link.amountMode === 'FLEXIBLE'
@@ -490,25 +504,25 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                         value={customAmount}
                         onChange={(e) => setCustomAmount(e.target.value)}
                         placeholder={`Ex. 5000 ${link.currency}`}
-                        className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-300 dark:border-slate-700 rounded-xl focus:border-[#1D63ED] focus:outline-none"
+                        className={`${inputClass} font-mono tabular-nums font-semibold`}
                       />
                     ) : (
-                      <div className="px-3.5 py-2.5 text-sm font-mono font-bold tabular-nums bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-xl">
+                      <div className="px-4 py-3 text-sm font-mono font-bold tabular-nums bg-[#F4F7FB] dark:bg-[#091426] border border-[#DCE5F4] dark:border-[#1E3354] rounded-[14px]">
                         {formatMoney(link.amount, link.currency)}
                       </div>
                     )}
                   </div>
 
-                  <div className="p-4 bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 rounded-xl space-y-2 text-xs">
+                  <div className="p-4 bg-[#F4F7FB] dark:bg-[#091426] border border-[#E2E9F5] dark:border-[#1B2F52] rounded-[18px] space-y-2 text-xs">
                     <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
                       <span>Frais de service</span>
                       <span className="font-semibold text-emerald-700 dark:text-emerald-400">
                         0 {link.currency} (offerts par BRIDGE)
                       </span>
                     </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-700">
+                    <div className="flex items-center justify-between pt-2 border-t border-[#E2E9F5] dark:border-[#1B2F52]">
                       <span className="text-sm font-semibold">Total à payer</span>
-                      <span className="text-xl font-mono font-extrabold tabular-nums">
+                      <span className="text-lg font-mono font-extrabold tabular-nums text-[#061224] dark:text-white">
                         {formatMoney(totalAmount, link.currency)}
                       </span>
                     </div>
@@ -518,7 +532,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-2">
                       Moyen de paiement
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                       {CHANNEL_OPTIONS.map((m) => {
                         const selected = method === m.id;
                         const shortLabel =
@@ -535,10 +549,10 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                               setMethod(m.id);
                               setError(null);
                             }}
-                            className={`px-3 py-2.5 rounded-xl border text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-1.5 ${
+                            className={`px-3.5 py-3 rounded-[16px] border text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
                               selected
-                                ? 'border-[#1D63ED] bg-[#1D63ED] text-white'
-                                : 'border-slate-300 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-slate-950 night:bg-[#070D1D] text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF] hover:border-[#1D63ED]'
+                                ? 'border-[#1565FF] bg-[#1565FF] text-white shadow-[0_8px_20px_rgba(21,101,255,0.28)]'
+                                : 'border-[#DCE5F4] dark:border-[#1E3354] night:border-[#1A2D50] bg-white dark:bg-[#091426] night:bg-[#050C1B] text-[#061224] dark:text-slate-200 night:text-[#E8F0FF] hover:border-[#1565FF]'
                             }`}
                           >
                             {m.id === 'VISA_MASTERCARD' ? (
@@ -553,16 +567,16 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                     </div>
                   </div>
 
-                  {!isCard ? (
-                    <div className="p-4 rounded-xl border-2 border-[#1D63ED]/40 bg-blue-50/70 dark:bg-blue-950/35 night:bg-[#0D1A36] space-y-2">
+                  {!isCard && (
+                    <div className="p-4 rounded-[18px] border border-[#1565FF]/35 bg-[#EEF4FF]/80 dark:bg-[#1565FF]/15 night:bg-[#0B1C3A] space-y-2.5">
                       <label
                         htmlFor="bridge-link-phone"
-                        className="block text-xs font-bold text-[#0B1F3A] dark:text-blue-100 night:text-white"
+                        className="block text-xs font-bold text-[#061224] dark:text-blue-100 night:text-white"
                       >
                         Numéro de téléphone {method === 'ORANGE_MONEY' ? 'Orange Money' : 'MTN Mobile Money'} *
                       </label>
                       <div className="relative">
-                        <Smartphone className="w-4 h-4 text-[#1D63ED] dark:text-blue-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <Smartphone className="w-4 h-4 text-[#1565FF] dark:text-sky-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           id="bridge-link-phone"
                           type="tel"
@@ -572,7 +586,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                           value={payerPhone}
                           onChange={(e) => setPayerPhone(e.target.value)}
                           placeholder="Ex. 659214154 ou +237659214154"
-                          className="w-full pl-9 pr-3.5 py-3 text-sm font-mono font-semibold text-[#0B1F3A] dark:text-white night:text-[#E6EEFF] placeholder:text-slate-400 border border-slate-300 dark:border-slate-700 night:border-[#24375C] rounded-xl bg-white dark:bg-slate-950 night:bg-[#070D1D] focus:border-[#1D63ED] focus:outline-none"
+                          className="w-full pl-10 pr-4 py-3 text-sm font-mono font-semibold text-[#061224] dark:text-white night:text-[#E8F0FF] placeholder:text-slate-400 border border-[#C7DCFF] dark:border-[#1E3354] night:border-[#24375C] rounded-[14px] bg-white dark:bg-[#091426] night:bg-[#050C1B] focus:border-[#1565FF] focus:outline-none"
                         />
                       </div>
                       <p className="text-[11px] text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
@@ -594,7 +608,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                               : null;
                         if (!detected || detected === method) return null;
                         return (
-                          <div className="p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
+                          <div className="p-3 rounded-[14px] bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 text-[11px] text-amber-950 dark:text-amber-200 flex flex-wrap items-center justify-between gap-2">
                             <span>
                               Le préfixe <span className="font-mono font-bold">{digits.slice(0, 3)}</span> correspond à{' '}
                               <span className="font-bold">
@@ -604,27 +618,13 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                             <button
                               type="button"
                               onClick={() => setMethod(detected)}
-                              className="px-2.5 py-1 rounded-lg bg-amber-600 text-white font-bold hover:bg-amber-700 cursor-pointer shrink-0"
+                              className="px-3 py-1 rounded-full bg-amber-600 text-white font-bold hover:bg-amber-700 cursor-pointer shrink-0"
                             >
                               Changer
                             </button>
                           </div>
                         );
                       })()}
-                    </div>
-                  ) : (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1.5">
-                        E-mail pour le reçu *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={payerEmail}
-                        onChange={(e) => setPayerEmail(e.target.value)}
-                        placeholder="client@exemple.com"
-                        className="w-full px-3.5 py-2.5 text-sm text-[#0B1F3A] dark:text-white night:text-[#E6EEFF] placeholder:text-slate-400 border border-slate-300 dark:border-slate-700 night:border-[#24375C] rounded-xl bg-white dark:bg-slate-950 night:bg-[#070D1D] focus:border-[#1D63ED] focus:outline-none"
-                      />
                     </div>
                   )}
 
@@ -638,27 +638,12 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                       value={payerName}
                       onChange={(e) => setPayerName(e.target.value)}
                       placeholder="Ex. Awa Diop"
-                      className="w-full px-3.5 py-2.5 text-sm text-[#0B1F3A] dark:text-white night:text-[#E6EEFF] placeholder:text-slate-400 border border-slate-300 dark:border-slate-700 night:border-[#24375C] rounded-xl bg-white dark:bg-slate-950 night:bg-[#070D1D] focus:border-[#1D63ED] focus:outline-none"
+                      className={inputClass}
                     />
                   </div>
 
-                  {!isCard && (
-                    <div>
-                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                        E-mail pour le reçu (facultatif)
-                      </label>
-                      <input
-                        type="email"
-                        value={payerEmail}
-                        onChange={(e) => setPayerEmail(e.target.value)}
-                        placeholder="client@exemple.com"
-                        className="w-full px-3.5 py-2.5 text-sm border border-slate-300 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-950 focus:border-[#1D63ED] focus:outline-none"
-                      />
-                    </div>
-                  )}
-
                   {error && (
-                    <p className="text-xs font-medium text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-xl px-3.5 py-2.5">
+                    <p className="text-xs font-medium text-rose-700 dark:text-rose-300 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-[14px] px-4 py-3">
                       {error}
                     </p>
                   )}
@@ -666,7 +651,7 @@ export const PublicPaymentPage: React.FC<PublicPaymentPageProps> = ({ token, onN
                   <button
                     type="submit"
                     disabled={paying}
-                    className="w-full py-3.5 px-4 text-sm font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 transition-colors flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    className="w-full py-4 px-5 text-sm font-bold bg-[#1565FF] text-white rounded-full hover:bg-[#0D4FD6] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-[0_12px_28px_rgba(21,101,255,0.32)] disabled:opacity-60"
                   >
                     {paying ? (
                       <>

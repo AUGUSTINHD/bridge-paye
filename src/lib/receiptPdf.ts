@@ -17,8 +17,10 @@ export function downloadTransactionReceiptPdf(tx: TransactionRecord): void {
   });
 
   // Header band
-  doc.setFillColor(11, 31, 58); // #0B1F3A
+  doc.setFillColor(6, 18, 36); // #061224 Midnight Navy
   doc.rect(0, 0, 595, 96, 'F');
+  doc.setFillColor(21, 101, 255); // #1565FF Electric Blue accent
+  doc.rect(0, 96, 595, 4, 'F');
 
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');

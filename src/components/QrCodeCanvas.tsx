@@ -24,7 +24,7 @@ export const QrCodeCanvas: React.FC<QrCodeCanvasProps> = ({
       width: 220,
       margin: 2,
       color: {
-        dark: '#0B1F3A',
+        dark: '#061224',
         light: '#FFFFFF',
       },
     }).catch((err) => {
@@ -56,26 +56,26 @@ export const QrCodeCanvas: React.FC<QrCodeCanvasProps> = ({
   };
 
   return (
-    <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-5 flex flex-col items-center text-center">
-      <div className="mb-3">
-        <p className="text-sm font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+    <div className="bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] rounded-[24px] p-6 flex flex-col items-center text-center shadow-[0_8px_28px_rgba(6,18,36,0.04)] dark:shadow-none">
+      <div className="mb-3.5">
+        <p className="font-display text-sm font-bold text-[#061224] dark:text-slate-100 night:text-[#E8F0FF]">
           {title}
         </p>
         <p className="text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] font-mono tabular-nums mt-0.5">
           {reference} · {amountLabel}
         </p>
       </div>
-      <div className="p-3 bg-white border border-slate-200 dark:border-slate-700 rounded-lg">
+      <div className="p-3.5 bg-white border border-[#E2E9F5] dark:border-[#1B2F52] rounded-[20px] shadow-xs">
         <canvas ref={canvasRef} className="block" />
       </div>
-      <p className="mt-3 text-xs font-mono text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] break-all max-w-xs">
+      <p className="mt-3.5 text-xs font-mono text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] break-all max-w-xs">
         {url}
       </p>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2 no-print">
         <button
           type="button"
           onClick={handleDownloadPng}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium bg-[#0B1F3A] dark:bg-[#1D63ED] text-white rounded-lg hover:bg-slate-800 dark:hover:bg-blue-500 transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#1565FF] text-white rounded-full hover:bg-[#0D4FD6] transition-colors cursor-pointer shadow-[0_6px_16px_rgba(21,101,255,0.24)]"
         >
           <Download className="w-3.5 h-3.5" />
           Télécharger PNG
@@ -83,7 +83,7 @@ export const QrCodeCanvas: React.FC<QrCodeCanvasProps> = ({
         <button
           type="button"
           onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 night:border-[#25365C] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#DCE5F4] dark:border-[#1E3354] night:border-[#1A2D50] text-[#061224] dark:text-slate-200 rounded-full hover:bg-[#F4F7FB] dark:hover:bg-[#132544] transition-colors cursor-pointer"
         >
           {copied ? <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
           {copied ? 'Lien copié' : 'Copier le lien'}
@@ -91,7 +91,7 @@ export const QrCodeCanvas: React.FC<QrCodeCanvasProps> = ({
         <button
           type="button"
           onClick={handlePrint}
-          className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium border border-slate-300 dark:border-slate-700 night:border-[#25365C] text-slate-700 dark:text-slate-200 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] transition-colors cursor-pointer"
+          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold border border-[#DCE5F4] dark:border-[#1E3354] night:border-[#1A2D50] text-[#061224] dark:text-slate-200 rounded-full hover:bg-[#F4F7FB] dark:hover:bg-[#132544] transition-colors cursor-pointer"
         >
           <Printer className="w-3.5 h-3.5" />
           Imprimer

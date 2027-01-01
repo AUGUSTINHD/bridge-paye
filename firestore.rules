@@ -56,6 +56,14 @@ service cloud.firestore {
       return !(key in data) || (data[key] is number && data[key] >= 0 && data[key] <= 100);
     }
 
+    function isOptNonNegNum(data, key) {
+      return !(key in data) || (data[key] is number && data[key] >= 0);
+    }
+
+    function isOptStringList(data, key, maxItems) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxItems);
+    }
+
     // Validation Blueprints
     function isValidUserProfile(data) {
       return data.keys().hasAll([
@@ -64,19 +72,23 @@ service cloud.firestore {
           'riskScore', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'uid', 'firstName', 'lastName', 'email', 'phone', 'country', 'city',
+          'uid', 'firstName', 'lastName', 'fullName', 'email', 'phone', 'country', 'currency', 'city',
           'birthDate', 'referralCode', 'kycStatus', 'kycLevel', 'accountStatus',
           'twoFactorEnabled', 'riskScore', 'photoUrl', 'emailVerified',
           'phoneVerified', 'payCode', 'withdrawalsDisabled', 'balanceFrozen',
-          'customDepositFeePercent', 'customWithdrawalFeePercent', 'adminCommissionPercent',
+          'customDepositFeePercent', 'customDepositFeeEnabled', 'customDepositFeeMode',
+          'customDepositFeeFixed', 'customWithdrawalFeePercent',
+          'customWithdrawalCommissionEnabled', 'adminCommissionPercent',
           'unverifiedWithdrawalsCount', 'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.uid) &&
         data.firstName is string && data.firstName.size() >= 1 && data.firstName.size() <= 80 &&
         data.lastName is string && data.lastName.size() >= 1 && data.lastName.size() <= 80 &&
+        isOptString(data, 'fullName', 160) &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         isOptString(data, 'phone', 32) &&
         data.country is string && data.country.size() >= 2 && data.country.size() <= 8 &&
+        isOptString(data, 'currency', 8) &&
         isOptString(data, 'city', 80) &&
         isOptString(data, 'birthDate', 20) &&
         isOptString(data, 'referralCode', 32) &&
@@ -92,9 +104,30 @@ service cloud.firestore {
         isOptBool(data, 'withdrawalsDisabled') &&
         isOptBool(data, 'balanceFrozen') &&
         isOptPct(data, 'customDepositFeePercent') &&
+        isOptBool(data, 'customDepositFeeEnabled') &&
+        (!('customDepositFeeMode' in data) || data.customDepositFeeMode in ['PERCENT', 'FIXED']) &&
+        isOptNonNegNum(data, 'customDepositFeeFixed') &&
         isOptPct(data, 'customWithdrawalFeePercent') &&
+        isOptBool(data, 'customWithdrawalCommissionEnabled') &&
         isOptPct(data, 'adminCommissionPercent') &&
         (!('unverifiedWithdrawalsCount' in data) || (data.unverifiedWithdrawalsCount is int && data.unverifiedWithdrawalsCount >= 0)) &&
+        data.createdAt is string && data.createdAt.size() <= 40 &&
+        data.updatedAt is string && data.updatedAt.size() <= 40;
+    }
+
+    function isValidAuthDirectory(data) {
+      return data.keys().hasAll([
+          'id', 'kind', 'identifierHash', 'loginEmail', 'uid', 'country', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'kind', 'identifierHash', 'loginEmail', 'uid', 'country', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.kind in ['EMAIL', 'PHONE'] &&
+        data.identifierHash is string && data.identifierHash.size() == 64 &&
+        data.loginEmail is string && data.loginEmail.size() >= 3 && data.loginEmail.size() <= 160 &&
+        isValidId(data.uid) &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 8 &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
         data.updatedAt is string && data.updatedAt.size() <= 40;
     }
@@ -178,6 +211,8 @@ service cloud.firestore {
           'senderName', 'recipientName', 'countryFrom', 'countryTo',
           'method', 'status', 'riskScore', 'idempotencyKey',
           'relatedUserId', 'debtDeducted', 'providerFee', 'adminFeeRecipientId',
+          'commissionRate', 'commissionSource', 'bridgeFeeType', 'providerReference',
+          'fxSource', 'fxRateTimestamp',
           'createdAt', 'updatedAt'
         ]) &&
         isValidId(data.id) &&
@@ -203,6 +238,12 @@ service cloud.firestore {
         (!('debtDeducted' in data) || (data.debtDeducted is number && data.debtDeducted >= 0)) &&
         (!('providerFee' in data) || (data.providerFee is number && data.providerFee >= 0)) &&
         isOptString(data, 'adminFeeRecipientId', 128) &&
+        isOptPct(data, 'commissionRate') &&
+        isOptString(data, 'commissionSource', 32) &&
+        (!('bridgeFeeType' in data) || data.bridgeFeeType in ['WITHDRAWAL_COMMISSION', 'DEPOSIT_FEE']) &&
+        isOptString(data, 'providerReference', 128) &&
+        isOptString(data, 'fxSource', 64) &&
+        isOptString(data, 'fxRateTimestamp', 40) &&
         data.createdAt is string && data.createdAt.size() <= 40 &&
         data.updatedAt is string && data.updatedAt.size() <= 40;
     }
@@ -464,7 +505,13 @@ service cloud.firestore {
 
     function isValidCountry(data) {
       return data.keys().hasAll(['code', 'name', 'currencyCode', 'currencyName', 'dialCode', 'active', 'minTransfer', 'maxTransfer', 'dailyLimit', 'monthlyLimit']) &&
-        data.keys().hasOnly(['code', 'name', 'currencyCode', 'currencyName', 'dialCode', 'active', 'minTransfer', 'maxTransfer', 'dailyLimit', 'monthlyLimit']) &&
+        data.keys().hasOnly([
+          'code', 'name', 'currencyCode', 'currencyName', 'dialCode', 'active',
+          'minTransfer', 'maxTransfer', 'dailyLimit', 'monthlyLimit',
+          'minDeposit', 'maxDeposit', 'minWithdrawal', 'maxWithdrawal',
+          'depositMethods', 'withdrawalMethods', 'receiveMethods', 'sendMethods',
+          'allowedCurrencies', 'depositFeePercent', 'withdrawalFeePercent', 'transferFeePercent'
+        ]) &&
         isValidId(data.code) &&
         data.name is string && data.name.size() <= 80 &&
         data.currencyCode is string && data.currencyCode.size() <= 8 &&
@@ -474,7 +521,19 @@ service cloud.firestore {
         data.minTransfer is number && data.minTransfer >= 0 &&
         data.maxTransfer is number && data.maxTransfer >= 0 &&
         data.dailyLimit is number && data.dailyLimit >= 0 &&
-        data.monthlyLimit is number && data.monthlyLimit >= 0;
+        data.monthlyLimit is number && data.monthlyLimit >= 0 &&
+        isOptNonNegNum(data, 'minDeposit') &&
+        isOptNonNegNum(data, 'maxDeposit') &&
+        isOptNonNegNum(data, 'minWithdrawal') &&
+        isOptNonNegNum(data, 'maxWithdrawal') &&
+        isOptStringList(data, 'depositMethods', 12) &&
+        isOptStringList(data, 'withdrawalMethods', 12) &&
+        isOptStringList(data, 'receiveMethods', 12) &&
+        isOptStringList(data, 'sendMethods', 12) &&
+        isOptStringList(data, 'allowedCurrencies', 12) &&
+        isOptPct(data, 'depositFeePercent') &&
+        isOptPct(data, 'withdrawalFeePercent') &&
+        isOptPct(data, 'transferFeePercent');
     }
 
     function isValidCorridor(data) {
@@ -549,7 +608,9 @@ service cloud.firestore {
         data.keys().hasOnly([
           'id', 'maintenanceMode', 'defaultOtpProvider', 'defaultPaymentProvider',
           'autoApproveLowRiskWithdrawalLimit', 'withdrawalsGloballyBlocked',
-          'globalWithdrawalBlockedMessage', 'depositProviderFeePercent',
+          'globalWithdrawalBlockedMessage', 'minDepositAmount', 'minWithdrawalAmount',
+          'withdrawalCommissionEnabled', 'depositFeeEnabled', 'depositFeeMode',
+          'globalDepositFeeFixed', 'depositMethodFees', 'depositProviderFeePercent',
           'globalDepositFeePercent', 'globalTransferFeePercent',
           'globalWithdrawalFeePercent', 'globalPaymentLinkFeePercent',
           'adminTreasuryUid', 'updatedAt'
@@ -561,6 +622,13 @@ service cloud.firestore {
         data.autoApproveLowRiskWithdrawalLimit is number && data.autoApproveLowRiskWithdrawalLimit >= 0 &&
         isOptBool(data, 'withdrawalsGloballyBlocked') &&
         isOptString(data, 'globalWithdrawalBlockedMessage', 240) &&
+        (!('minDepositAmount' in data) || (data.minDepositAmount is number && data.minDepositAmount >= 500)) &&
+        (!('minWithdrawalAmount' in data) || (data.minWithdrawalAmount is number && data.minWithdrawalAmount >= 500)) &&
+        isOptBool(data, 'withdrawalCommissionEnabled') &&
+        isOptBool(data, 'depositFeeEnabled') &&
+        (!('depositFeeMode' in data) || data.depositFeeMode in ['PERCENT', 'FIXED']) &&
+        isOptNonNegNum(data, 'globalDepositFeeFixed') &&
+        (!('depositMethodFees' in data) || (data.depositMethodFees is map && data.depositMethodFees.size() <= 20)) &&
         isOptPct(data, 'depositProviderFeePercent') &&
         isOptPct(data, 'globalDepositFeePercent') &&
         isOptPct(data, 'globalTransferFeePercent') &&
@@ -601,7 +669,7 @@ service cloud.firestore {
             incoming().accountStatus == existing().accountStatus &&
             incoming().riskScore == existing().riskScore &&
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'firstName', 'lastName', 'phone', 'country', 'city',
+              'firstName', 'lastName', 'fullName', 'phone', 'country', 'city',
               'birthDate', 'photoUrl', 'twoFactorEnabled', 'phoneVerified',
               'payCode', 'unverifiedWithdrawalsCount', 'updatedAt'
             ]) &&
@@ -630,6 +698,25 @@ service cloud.firestore {
         incoming().uid == userId &&
         (isOwner(userId) || isAdmin());
       allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // Exact-Hash Auth Identifier Directory (Get by SHA-256 hash only; never list)
+    match /auth_directory/{keyHash} {
+      allow get: if isValidId(keyHash);
+      allow list: if false;
+      allow create: if isSignedIn() &&
+        isValidId(keyHash) &&
+        isValidAuthDirectory(incoming()) &&
+        incoming().id == keyHash &&
+        incoming().uid == request.auth.uid;
+      allow update: if isSignedIn() &&
+        isValidId(keyHash) &&
+        isValidAuthDirectory(incoming()) &&
+        incoming().id == keyHash &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        (existing().uid == request.auth.uid || isAdmin());
+      allow delete: if isAdmin() && isValidId(keyHash);
     }
 
     // Wallets Collection
@@ -718,7 +805,7 @@ service cloud.firestore {
           (
             existing().userId == request.auth.uid &&
             existing().status == 'PENDING' &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt', 'providerReference'])
           )
         );
       allow delete: if false;

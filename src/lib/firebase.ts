@@ -8,6 +8,10 @@ import {
   signInWithEmailAndPassword,
   sendEmailVerification,
   sendPasswordResetEmail,
+  setPersistence,
+  browserLocalPersistence,
+  browserSessionPersistence,
+  updateProfile,
 } from 'firebase/auth';
 import {
   doc,
@@ -42,6 +46,25 @@ export const db = createFirestoreInstance();
 export const auth = getAuth(app);
 export const googleAuthProvider = new GoogleAuthProvider();
 
+export const setAuthRememberMe = async (rememberMe: boolean) => {
+  try {
+    await setPersistence(
+      auth,
+      rememberMe ? browserLocalPersistence : browserSessionPersistence,
+    );
+  } catch {
+    // Non-blocking fallback if storage persistence is restricted by browser
+  }
+};
+export const updateAuthDisplayName = async (displayName: string) => {
+  if (auth.currentUser && displayName.trim()) {
+    try {
+      await updateProfile(auth.currentUser, { displayName: displayName.trim().slice(0, 120) });
+    } catch {
+      // Non-blocking
+    }
+  }
+};
 export const signInWithGoogle = () => signInWithPopup(auth, googleAuthProvider);
 export const signUpWithEmail = (email: string, password: string) =>
   createUserWithEmailAndPassword(auth, email, password);

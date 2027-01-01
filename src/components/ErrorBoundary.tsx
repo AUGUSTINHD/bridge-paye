@@ -35,17 +35,19 @@ export class ErrorBoundary extends React.Component<
       }
 
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 text-center">
-            <div className="mx-auto w-11 h-11 rounded-lg bg-red-50 text-red-600 flex items-center justify-center mb-4">
-              <AlertTriangle className="w-5 h-5" />
+        <div className="min-h-screen bg-[#F4F7FB] dark:bg-[#071121] flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white dark:bg-[#0D1A30] border border-[#E2E9F5] dark:border-[#1B2F52] rounded-[26px] p-7 text-center shadow-[0_20px_50px_rgba(6,18,36,0.08)]">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-4">
+              <AlertTriangle className="w-6 h-6" />
             </div>
-            <h2 className="text-lg font-bold text-[#0B1F3A]">Interruption sécurisée</h2>
-            <p className="mt-2 text-sm text-slate-600 leading-relaxed">{friendly}</p>
+            <h2 className="font-display text-lg font-bold text-[#061224] dark:text-slate-100">
+              Interruption sécurisée
+            </h2>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">{friendly}</p>
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="mt-5 inline-flex items-center gap-2 px-4 py-2 text-sm font-medium bg-[#0B1F3A] text-white rounded-lg hover:bg-slate-800 transition-colors cursor-pointer"
+              className="mt-6 inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold bg-[#1565FF] text-white rounded-full hover:bg-[#0D4FD6] transition-colors cursor-pointer shadow-[0_8px_20px_rgba(21,101,255,0.28)]"
             >
               <RefreshCw className="w-4 h-4" />
               Actualiser la page

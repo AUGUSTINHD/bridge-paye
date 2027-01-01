@@ -36,6 +36,7 @@ interface PaymentLinksPageProps {
   paymentLinks: PaymentLink[];
   linkPayments: PaymentLinkPayment[];
   selectedLinkId?: string;
+  subMode?: 'list' | 'create' | 'detail';
   onNavigate: (path: string) => void;
 }
 
@@ -55,6 +56,7 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
   paymentLinks,
   linkPayments,
   selectedLinkId,
+  subMode = 'list',
   onNavigate,
 }) => {
   const { profile, wallet, systemSettings } = useAuth();
@@ -63,8 +65,6 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
     typeof systemSettings?.globalPaymentLinkFeePercent === 'number'
       ? systemSettings.globalPaymentLinkFeePercent
       : 1.5;
-  const [showForm, setShowForm] = useState(false);
-  const [activeQrLink, setActiveQrLink] = useState<PaymentLink | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'DISABLED'>('ALL');
   const [saving, setSaving] = useState(false);
@@ -192,8 +192,6 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
         details: newLink.title,
       });
 
-      setShowForm(false);
-      setActiveQrLink(newLink);
       setForm({
         title: '',
         amount: '',
@@ -203,6 +201,7 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
         expiresAt: '',
         description: '',
       });
+      onNavigate(`/app/payment-links/${linkId}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erreur lors de la création.');
     } finally {
@@ -255,7 +254,7 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('/app/payment-links')}
-                className="px-4 py-2 text-xs font-bold bg-[#0B1F3A] text-white rounded-xl cursor-pointer"
+                className="px-4 py-2 text-xs font-bold bg-[#061224] text-white rounded-full cursor-pointer"
               >
                 Retour aux liens
               </button>
@@ -292,7 +291,7 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate('/app/payment-links')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] bg-white dark:bg-[#111829] night:bg-[#0A1122] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F7F8FC] dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1B2F52] bg-white dark:bg-[#0D1A30] night:bg-[#081226] text-[#061224] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F4F7FB] dark:hover:bg-slate-800 night:hover:bg-[#0E1C38] cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
                 <span>Retour aux liens</span>
@@ -300,7 +299,7 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
               <button
                 type="button"
                 onClick={() => onNavigate(`/pay/${link.token}`)}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-semibold bg-[#1565FF] text-white rounded-full shadow-[0_8px_20px_rgba(21,101,255,0.24)] hover:bg-[#0D4FD6] transition-colors cursor-pointer"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
                 <span>Ouvrir la page publique</span>
@@ -308,6 +307,67 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
             </>
           }
         />
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
+          <QrCodeCanvas
+            url={publicUrl}
+            title={link.title}
+            reference={link.reference}
+            amountLabel={
+              link.amountMode === 'FLEXIBLE'
+                ? `Montant libre (${link.currency})`
+                : formatMoney(link.amount, link.currency)
+            }
+          />
+
+          <div className="lg:col-span-2">
+            <DashboardPanelCard
+              title="Encaissements enregistrés sur ce lien"
+              subtitle={`${paymentsForLink.length} opération(s)`}
+              noPadding
+            >
+              {paymentsForLink.length === 0 ? (
+                <DashboardEmptyState
+                  icon={Link2}
+                  message="Aucun paiement enregistré pour ce lien pour l’instant."
+                />
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="bg-slate-50/90 dark:bg-slate-800/70 night:bg-[#050C1B] border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#1B2F52] text-xs font-semibold text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+                      <tr>
+                        <th className="px-4 py-3">Référence</th>
+                        <th className="px-4 py-3">Client</th>
+                        <th className="px-4 py-3 text-right">Montant</th>
+                        <th className="px-4 py-3">Statut</th>
+                        <th className="px-4 py-3">Date</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E9F5] dark:divide-[#1B2F52] night:divide-[#1B2F52]">
+                      {paymentsForLink.map((p) => (
+                        <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 night:hover:bg-[#0E1C38] transition-colors">
+                          <td className="px-4 py-3 font-mono text-xs font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                            {p.reference}
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">{p.payerName}</td>
+                          <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                            {formatMoney(p.amount, p.currency)}
+                          </td>
+                          <td className="px-4 py-3">
+                            <StatusText status={p.status} />
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] tabular-nums">
+                            {new Date(p.createdAt).toLocaleDateString('fr-FR')}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </DashboardPanelCard>
+          </div>
+        </div>
 
         <DashboardKpiStrip
           items={[
@@ -341,67 +401,240 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
             },
           ]}
         />
+      </div>
+    );
+  }
 
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-          <QrCodeCanvas
-            url={publicUrl}
-            title={link.title}
-            reference={link.reference}
-            amountLabel={
-              link.amountMode === 'FLEXIBLE'
-                ? `Montant libre (${link.currency})`
-                : formatMoney(link.amount, link.currency)
-            }
-          />
-
-          <div className="lg:col-span-2">
-            <DashboardPanelCard
-              title="Encaissements enregistrés sur ce lien"
-              subtitle={`${paymentsForLink.length} opération(s)`}
-              noPadding
+  // Dedicated Create View (/app/payment-links/new)
+  if (subMode === 'create') {
+    return (
+      <div className="space-y-5">
+        <DashboardPageHeader
+          icon={QrCode}
+          title="Créer un lien de paiement"
+          subtitle="Renseignez uniquement l’essentiel — la devise, le pays et le crédit portefeuille sont automatiques."
+          actions={
+            <button
+              type="button"
+              onClick={() => onNavigate('/app/payment-links')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1B2F52] bg-white dark:bg-[#0D1A30] night:bg-[#081226] text-[#061224] dark:text-slate-100 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F4F7FB] dark:hover:bg-slate-800 night:hover:bg-[#0E1C38] cursor-pointer"
             >
-              {paymentsForLink.length === 0 ? (
-                <DashboardEmptyState
-                  icon={Link2}
-                  message="Aucun paiement enregistré pour ce lien pour l’instant."
+              <ArrowLeft className="w-4 h-4" />
+              <span>Retour aux liens</span>
+            </button>
+          }
+        />
+
+        <DashboardPanelCard
+          title="Nouveau lien de paiement BRIDGE"
+          subtitle="Générez instantanément un lien public sécurisé et son QR Code BRIDGE"
+        >
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
+                  Titre *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={140}
+                  value={form.title}
+                  onChange={(e) => setForm({ ...form, title: e.target.value })}
+                  placeholder="Ex: Consultation, Facture #104, Formation..."
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#050C1B] text-[#061224] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 night:focus:bg-[#081226] focus:border-[#1565FF] focus:outline-none"
                 />
-              ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-50/90 dark:bg-slate-800/70 night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] text-xs font-semibold text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
-                      <tr>
-                        <th className="px-4 py-3">Référence</th>
-                        <th className="px-4 py-3">Client</th>
-                        <th className="px-4 py-3 text-right">Montant</th>
-                        <th className="px-4 py-3">Statut</th>
-                        <th className="px-4 py-3">Date</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#1E2E4F]">
-                      {paymentsForLink.map((p) => (
-                        <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 night:hover:bg-[#101A33] transition-colors">
-                          <td className="px-4 py-3 font-mono text-xs font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                            {p.reference}
-                          </td>
-                          <td className="px-4 py-3 text-xs text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">{p.payerName}</td>
-                          <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                            {formatMoney(p.amount, p.currency)}
-                          </td>
-                          <td className="px-4 py-3">
-                            <StatusText status={p.status} />
-                          </td>
-                          <td className="px-4 py-3 text-xs text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] tabular-nums">
-                            {new Date(p.createdAt).toLocaleDateString('fr-FR')}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
+                  Montant ({autoCurrency}) {form.allowClientEdit ? '(facultatif si libre)' : '*'}
+                </label>
+                <input
+                  type="number"
+                  min={form.allowClientEdit ? 0 : 1}
+                  required={!form.allowClientEdit}
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                  placeholder={form.allowClientEdit ? 'Montant suggéré (facultatif)' : 'Ex: 15000'}
+                  className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#050C1B] text-[#061224] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 night:focus:bg-[#081226] focus:border-[#1565FF] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Bouton à cocher : permettre au client de modifier le montant */}
+            <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 night:border-[#1E3354] bg-slate-50/50 dark:bg-slate-800/50 night:bg-[#050C1B] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#0E1C38] cursor-pointer transition-colors">
+              <input
+                type="checkbox"
+                checked={form.allowClientEdit}
+                onChange={(e) => setForm({ ...form, allowClientEdit: e.target.checked })}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1565FF] focus:ring-[#1565FF] cursor-pointer"
+              />
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                  Permettre au client de modifier le montant
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] mt-0.5">
+                  {form.allowClientEdit
+                    ? 'Activé : le client pourra saisir ou ajuster lui-même le montant sur la page de paiement.'
+                    : 'Désactivé : le client paiera exactement le montant fixe indiqué ci-dessus.'}
+                </p>
+              </div>
+            </label>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
+                  Type d’utilisation
+                </label>
+                <select
+                  value={form.usageType}
+                  onChange={(e) =>
+                    setForm({ ...form, usageType: e.target.value as 'MULTIPLE' | 'SINGLE' })
+                  }
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#050C1B] text-[#061224] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
+                >
+                  <option value="MULTIPLE">Utilisations multiples (réutilisable)</option>
+                  <option value="SINGLE">Usage unique (désactivé après 1 paiement vérifié)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
+                  Date d’expiration (facultatif)
+                </label>
+                <input
+                  type="date"
+                  value={form.expiresAt}
+                  min={new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
+                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#050C1B] text-[#061224] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1565FF] focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Frais payés par : Le client ou Moi le marchand */}
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">
+                Frais payés par :
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, feePaidBy: 'CLIENT' })}
+                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    form.feePaidBy === 'CLIENT'
+                      ? 'border-[#1565FF] bg-blue-50/60 dark:bg-blue-950/40 night:bg-blue-950/45 ring-1 ring-[#1565FF]'
+                      : 'border-slate-200 dark:border-slate-700 night:border-[#1E3354] bg-white dark:bg-slate-900 night:bg-[#081226] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#0E1C38]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">Le client</span>
+                    {form.feePaidBy === 'CLIENT' && (
+                      <Check className="w-4 h-4 text-[#1565FF] dark:text-blue-400 night:text-blue-400" />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] mt-1">
+                    Les frais ({linkFeePercent}%) sont ajoutés au total payé par le client. Vous recevez 100 % du montant.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, feePaidBy: 'MERCHANT' })}
+                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    form.feePaidBy === 'MERCHANT'
+                      ? 'border-[#1565FF] bg-blue-50/60 dark:bg-blue-950/40 night:bg-blue-950/45 ring-1 ring-[#1565FF]'
+                      : 'border-slate-200 dark:border-slate-700 night:border-[#1E3354] bg-white dark:bg-slate-900 night:bg-[#081226] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#0E1C38]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">Moi le marchand</span>
+                    {form.feePaidBy === 'MERCHANT' && (
+                      <Check className="w-4 h-4 text-[#1565FF] dark:text-blue-400 night:text-blue-400" />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] mt-1">
+                    Le client paie exactement le montant affiché ; les frais ({linkFeePercent}%) sont déduits de votre part.
+                  </p>
+                </button>
+              </div>
+
+              {numericAmount > 0 && (
+                <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 night:bg-[#050C1B] border border-slate-200/80 dark:border-slate-700 night:border-[#1B2F52] text-xs">
+                  <div>
+                    <span className="text-slate-400 dark:text-slate-400 night:text-[#8DA2CB] block">Frais ({linkFeePercent}%)</span>
+                    <span className="font-mono font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
+                      {formatMoney(estimatedFee, autoCurrency)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 dark:text-slate-400 night:text-[#8DA2CB] block">Client paie</span>
+                    <span className="font-mono font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
+                      {formatMoney(clientTotal, autoCurrency)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-400 dark:text-slate-400 night:text-[#8DA2CB] block">Vous recevez</span>
+                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 night:text-emerald-400 tabular-nums">
+                      {formatMoney(merchantNet, autoCurrency)}
+                    </span>
+                  </div>
                 </div>
               )}
-            </DashboardPanelCard>
-          </div>
-        </div>
+            </div>
+
+            {/* Pays / Encaissement automatique */}
+            <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 night:border-[#1E3354] bg-slate-50/60 dark:bg-slate-800/50 night:bg-[#050C1B]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 night:bg-blue-950/60 text-[#1565FF] dark:text-blue-400 night:text-blue-400 flex items-center justify-center shrink-0">
+                  <Globe2 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
+                    Pays & encaissement : Automatique
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] truncate">
+                    {autoCountry.name} ({autoCurrency}) · Mobile Money & Carte crédités sur votre portefeuille
+                  </p>
+                </div>
+              </div>
+              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 night:text-emerald-400 shrink-0">Auto</span>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
+                Description
+              </label>
+              <textarea
+                rows={3}
+                maxLength={500}
+                value={form.description}
+                onChange={(e) => setForm({ ...form, description: e.target.value })}
+                placeholder="Décrivez brièvement ce que règle votre client (facultatif)..."
+                className="w-full px-3.5 py-2 text-sm border border-slate-200 dark:border-slate-700 night:border-[#1E3354] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#050C1B] text-[#061224] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 night:focus:bg-[#081226] focus:border-[#1565FF] focus:outline-none"
+              />
+            </div>
+
+            {error && <p className="text-xs text-red-700 dark:text-red-300 night:text-red-300 bg-red-50 dark:bg-red-950/50 night:bg-red-950/50 border border-red-200 dark:border-red-900 night:border-red-900 p-3 rounded-xl">{error}</p>}
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('/app/payment-links')}
+                className="px-4 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1B2F52] text-[#061224] dark:text-slate-200 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F4F7FB] dark:hover:bg-slate-800 night:hover:bg-[#0E1C38] cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="px-5 py-2.5 text-xs font-semibold bg-[#1565FF] text-white rounded-full shadow-[0_8px_20px_rgba(21,101,255,0.24)] hover:bg-[#0D4FD6] transition-colors cursor-pointer"
+              >
+                {saving ? 'Génération...' : 'Générer le lien et le QR Code'}
+              </button>
+            </div>
+          </form>
+        </DashboardPanelCard>
       </div>
     );
   }
@@ -415,11 +648,11 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
         actions={
           <button
             type="button"
-            onClick={() => setShowForm((prev) => !prev)}
-            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => onNavigate('/app/payment-links/new')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold bg-[#1565FF] text-white rounded-full shadow-[0_8px_20px_rgba(21,101,255,0.24)] hover:bg-[#0D4FD6] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>{showForm ? 'Fermer le formulaire' : 'Créer un lien de paiement'}</span>
+            <span>Créer un lien de paiement</span>
           </button>
         }
       />
@@ -457,261 +690,6 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
         ]}
       />
 
-      {showForm && (
-        <DashboardPanelCard
-          title="Nouveau lien de paiement BRIDGE"
-          subtitle="Renseignez uniquement l’essentiel — la devise, le pays et le crédit portefeuille sont automatiques"
-        >
-          <form onSubmit={handleCreate} className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
-                  Titre *
-                </label>
-                <input
-                  type="text"
-                  required
-                  maxLength={140}
-                  value={form.title}
-                  onChange={(e) => setForm({ ...form, title: e.target.value })}
-                  placeholder="Ex: Consultation, Facture #104, Formation..."
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 night:focus:bg-[#0B1224] focus:border-[#1D63ED] focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
-                  Montant ({autoCurrency}) {form.allowClientEdit ? '(facultatif si libre)' : '*'}
-                </label>
-                <input
-                  type="number"
-                  min={form.allowClientEdit ? 0 : 1}
-                  required={!form.allowClientEdit}
-                  value={form.amount}
-                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
-                  placeholder={form.allowClientEdit ? 'Montant suggéré (facultatif)' : 'Ex: 15000'}
-                  className="w-full px-3.5 py-2.5 text-sm font-mono tabular-nums border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 night:focus:bg-[#0B1224] focus:border-[#1D63ED] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Bouton à cocher : permettre au client de modifier le montant */}
-            <label className="flex items-start gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-slate-50/50 dark:bg-slate-800/50 night:bg-[#070D1B] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer transition-colors">
-              <input
-                type="checkbox"
-                checked={form.allowClientEdit}
-                onChange={(e) => setForm({ ...form, allowClientEdit: e.target.checked })}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-[#1D63ED] focus:ring-[#1D63ED] cursor-pointer"
-              />
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                  Permettre au client de modifier le montant
-                </p>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] mt-0.5">
-                  {form.allowClientEdit
-                    ? 'Activé : le client pourra saisir ou ajuster lui-même le montant sur la page de paiement.'
-                    : 'Désactivé : le client paiera exactement le montant fixe indiqué ci-dessus.'}
-                </p>
-              </div>
-            </label>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
-                  Type d’utilisation
-                </label>
-                <select
-                  value={form.usageType}
-                  onChange={(e) =>
-                    setForm({ ...form, usageType: e.target.value as 'MULTIPLE' | 'SINGLE' })
-                  }
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
-                >
-                  <option value="MULTIPLE">Utilisations multiples (réutilisable)</option>
-                  <option value="SINGLE">Usage unique (désactivé après 1 paiement vérifié)</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
-                  Date d’expiration (facultatif)
-                </label>
-                <input
-                  type="date"
-                  value={form.expiresAt}
-                  min={new Date().toISOString().slice(0, 10)}
-                  onChange={(e) => setForm({ ...form, expiresAt: e.target.value })}
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 focus:border-[#1D63ED] focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {/* Frais payés par : Le client ou Moi le marchand */}
-            <div className="space-y-2">
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">
-                Frais payés par :
-              </label>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, feePaidBy: 'CLIENT' })}
-                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    form.feePaidBy === 'CLIENT'
-                      ? 'border-[#1D63ED] bg-blue-50/60 dark:bg-blue-950/40 night:bg-blue-950/45 ring-1 ring-[#1D63ED]'
-                      : 'border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-900 night:bg-[#0B1224] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">Le client</span>
-                    {form.feePaidBy === 'CLIENT' && (
-                      <Check className="w-4 h-4 text-[#1D63ED] dark:text-blue-400 night:text-blue-400" />
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] mt-1">
-                    Les frais ({linkFeePercent}%) sont ajoutés au total payé par le client. Vous recevez 100 % du montant.
-                  </p>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, feePaidBy: 'MERCHANT' })}
-                  className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                    form.feePaidBy === 'MERCHANT'
-                      ? 'border-[#1D63ED] bg-blue-50/60 dark:bg-blue-950/40 night:bg-blue-950/45 ring-1 ring-[#1D63ED]'
-                      : 'border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-white dark:bg-slate-900 night:bg-[#0B1224] hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">Moi le marchand</span>
-                    {form.feePaidBy === 'MERCHANT' && (
-                      <Check className="w-4 h-4 text-[#1D63ED] dark:text-blue-400 night:text-blue-400" />
-                    )}
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] mt-1">
-                    Le client paie exactement le montant affiché ; les frais ({linkFeePercent}%) sont déduits de votre part.
-                  </p>
-                </button>
-              </div>
-
-              {numericAmount > 0 && (
-                <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 night:bg-[#070D1B] border border-slate-200/80 dark:border-slate-700 night:border-[#1E2E4F] text-xs">
-                  <div>
-                    <span className="text-slate-400 dark:text-slate-400 night:text-[#8DA2CB] block">Frais ({linkFeePercent}%)</span>
-                    <span className="font-mono font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
-                      {formatMoney(estimatedFee, autoCurrency)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 dark:text-slate-400 night:text-[#8DA2CB] block">Client paie</span>
-                    <span className="font-mono font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] tabular-nums">
-                      {formatMoney(clientTotal, autoCurrency)}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 dark:text-slate-400 night:text-[#8DA2CB] block">Vous recevez</span>
-                    <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 night:text-emerald-400 tabular-nums">
-                      {formatMoney(merchantNet, autoCurrency)}
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Pays / Encaissement automatique */}
-            <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 night:border-[#25365C] bg-slate-50/60 dark:bg-slate-800/50 night:bg-[#070D1B]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 night:bg-blue-950/60 text-[#1D63ED] dark:text-blue-400 night:text-blue-400 flex items-center justify-center shrink-0">
-                  <Globe2 className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
-                    Pays & encaissement : Automatique
-                  </p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB] truncate">
-                    {autoCountry.name} ({autoCurrency}) · Mobile Money & Carte crédités sur votre portefeuille
-                  </p>
-                </div>
-              </div>
-              <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400 night:text-emerald-400 shrink-0">Auto</span>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 night:text-[#B4C4E4] mb-1">
-                Description
-              </label>
-              <textarea
-                rows={3}
-                maxLength={500}
-                value={form.description}
-                onChange={(e) => setForm({ ...form, description: e.target.value })}
-                placeholder="Décrivez brièvement ce que règle votre client (facultatif)..."
-                className="w-full px-3.5 py-2 text-sm border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl bg-slate-50/40 dark:bg-slate-950 night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] focus:bg-white dark:focus:bg-slate-900 night:focus:bg-[#0B1224] focus:border-[#1D63ED] focus:outline-none"
-              />
-            </div>
-
-            {error && <p className="text-xs text-red-700 dark:text-red-300 night:text-red-300 bg-red-50 dark:bg-red-950/50 night:bg-red-950/50 border border-red-200 dark:border-red-900 night:border-red-900 p-3 rounded-xl">{error}</p>}
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setShowForm(false)}
-                className="px-4 py-2.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] text-[#0B1F3A] dark:text-slate-200 night:text-[#E8F0FF] rounded-[12px] hover:bg-[#F7F8FC] dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
-              >
-                Annuler
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="px-5 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] transition-colors cursor-pointer"
-              >
-                {saving ? 'Génération...' : 'Générer le lien et le QR Code'}
-              </button>
-            </div>
-          </form>
-        </DashboardPanelCard>
-      )}
-
-      {activeQrLink && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-          <QrCodeCanvas
-            url={`${window.location.origin}/pay/${activeQrLink.token}`}
-            title={activeQrLink.title}
-            reference={activeQrLink.reference}
-            amountLabel={
-              activeQrLink.amountMode === 'FLEXIBLE'
-                ? `Montant libre (${activeQrLink.currency})`
-                : formatMoney(activeQrLink.amount, activeQrLink.currency)
-            }
-          />
-          <DashboardPanelCard
-            title="Lien prêt à partager"
-            subtitle={`Token sécurisé : ${activeQrLink.token}`}
-          >
-            <div className="space-y-4 no-print">
-              <p className="text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
-                Partagez le lien ou imprimez son QR Code BRIDGE pour encaisser vos clients sans délai.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => onNavigate(`/pay/${activeQrLink.token}`)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 night:hover:bg-blue-500 cursor-pointer"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  Tester la page de paiement
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveQrLink(null)}
-                  className="px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#25365C] text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF] rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
-                >
-                  Fermer l’aperçu QR
-                </button>
-              </div>
-            </div>
-          </DashboardPanelCard>
-        </div>
-      )}
-
       <DashboardFilterBar
         searchValue={search}
         onSearchChange={setSearch}
@@ -720,7 +698,7 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'ALL' | 'ACTIVE' | 'DISABLED')}
-            className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1E2E4F] rounded-[12px] bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] text-[#0B1F3A] dark:text-slate-100 night:text-[#E8F0FF]"
+            className="px-3.5 py-2.5 text-xs font-medium border border-slate-200 dark:border-slate-700 night:border-[#1B2F52] rounded-[12px] bg-[#F4F7FB] dark:bg-[#091426] night:bg-[#050C1B] text-[#061224] dark:text-slate-100 night:text-[#E8F0FF]"
           >
             <option value="ALL">Tous les statuts</option>
             <option value="ACTIVE">Actifs</option>
@@ -746,8 +724,8 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
               paymentLinks.length === 0 ? (
                 <button
                   type="button"
-                  onClick={() => setShowForm(true)}
-                  className="px-4 py-2.5 text-xs font-semibold bg-[#1D63ED] text-white rounded-[12px] hover:bg-[#1752C9] cursor-pointer"
+                  onClick={() => onNavigate('/app/payment-links/new')}
+                  className="px-4 py-2.5 text-xs font-semibold bg-[#1565FF] text-white rounded-full shadow-[0_8px_20px_rgba(21,101,255,0.24)] hover:bg-[#0D4FD6] cursor-pointer"
                 >
                   Créer mon premier lien QR
                 </button>
@@ -757,7 +735,7 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-[#F7F8FC] dark:bg-[#0E1627] night:bg-[#070D1B] border-b border-slate-100 dark:border-slate-800 night:border-[#192847] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
+              <thead className="bg-[#F4F7FB] dark:bg-[#091426] night:bg-[#050C1B] border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] text-xs font-medium text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                 <tr>
                   <th className="px-4 py-3">Produit / Service</th>
                   <th className="px-4 py-3">Référence</th>
@@ -766,18 +744,18 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800 night:divide-[#1E2E4F]">
+              <tbody className="divide-y divide-[#E2E9F5] dark:divide-[#1B2F52] night:divide-[#1B2F52]">
                 {filteredLinks.map((lnk) => (
-                  <tr key={lnk.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 night:hover:bg-[#101A33] transition-colors">
+                  <tr key={lnk.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/60 night:hover:bg-[#0E1C38] transition-colors">
                     <td className="px-4 py-3">
-                      <p className="font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">{lnk.title}</p>
+                      <p className="font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">{lnk.title}</p>
                       <p className="text-xs font-mono text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
                         /pay/{lnk.token} · {lnk.usageType === 'SINGLE' ? 'Usage unique' : 'Multi-usages'}
                         {lnk.expiresAt ? ` · Exp. ${new Date(lnk.expiresAt).toLocaleDateString('fr-FR')}` : ''}
                       </p>
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-700 dark:text-slate-300 night:text-[#B4C4E4]">{lnk.reference}</td>
-                    <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+                    <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-[#061224] dark:text-slate-100 night:text-[#E6EEFF]">
                       {lnk.amountMode === 'FLEXIBLE'
                         ? lnk.amount > 0
                           ? `Modifiable (~${formatMoney(lnk.amount, lnk.currency)})`
@@ -790,24 +768,16 @@ export const PaymentLinksPage: React.FC<PaymentLinksPageProps> = ({
                     <td className="px-4 py-3 text-right whitespace-nowrap space-x-2">
                       <button
                         type="button"
-                        onClick={() => setActiveQrLink(lnk)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#25365C] text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF] rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+                        onClick={() => onNavigate(`/app/payment-links/${lnk.id}`)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#1E3354] text-[#061224] dark:text-slate-200 night:text-[#E6EEFF] rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 night:hover:bg-[#0E1C38] cursor-pointer"
                       >
                         <QrCode className="w-3.5 h-3.5" />
-                        QR
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onNavigate(`/app/payment-links/${lnk.id}`)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#25365C] text-[#0B1F3A] dark:text-slate-200 night:text-[#E6EEFF] rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
-                      >
-                        <BarChart2 className="w-3.5 h-3.5" />
-                        Stats
+                        QR & Stats
                       </button>
                       <button
                         type="button"
                         onClick={() => toggleStatus(lnk)}
-                        className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] hover:text-[#0B1F3A] dark:hover:text-white night:hover:text-white cursor-pointer"
+                        className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] hover:text-[#061224] dark:hover:text-white night:hover:text-white cursor-pointer"
                       >
                         {lnk.status === 'ACTIVE' ? 'Désactiver' : 'Activer'}
                       </button>

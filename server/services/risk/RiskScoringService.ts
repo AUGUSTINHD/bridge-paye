@@ -63,7 +63,7 @@ export function evaluateTransactionRisk(input: RiskEvaluationInput): RiskEvaluat
     score,
     level,
     requiresOtp: score >= 25 || input.operationType === 'WITHDRAWAL' || input.operationType === 'TRANSFER',
-    requiresManualReview: score >= 60 || (input.operationType === 'WITHDRAWAL' && input.amountUsdEquivalent >= 2500),
+    requiresManualReview: score >= 80,
     triggeredRules,
   };
 }

@@ -1,7 +1,19 @@
 import { collection, doc, getDoc, getDocs, limit, query, setDoc, where } from 'firebase/firestore';
 import { db } from './firebase.ts';
-import { DEFAULT_CORRIDORS } from '../data/catalog.ts';
+import {
+  buildPhoneLookupCandidates,
+  computeCrossRate,
+  normalizeInternationalPhone,
+} from './fx.ts';
+import {
+  calculateDepositBreakdown,
+  calculateWithdrawalBreakdown,
+  MIN_WITHDRAWAL_AMOUNT_FCFA,
+  type DepositFeeBreakdown,
+  type WithdrawalFeeBreakdown,
+} from './fees.ts';
 import type {
+  AuthDirectoryEntry,
   PublicPayProfile,
   SystemSettings,
   TransactionRecord,
@@ -114,10 +126,14 @@ export async function lookupBridgeRecipient(input: string): Promise<PublicPayPro
 
   const normalizedPhone = clean.replace(/[^\d+]/g, '');
   if (normalizedPhone.length >= 6) {
-    const hash = await sha256Hex(normalizedPhone);
-    const q = query(collection(db, 'public_pay_profiles'), where('phoneHash', '==', hash), limit(1));
-    const snap = await getDocs(q);
-    if (!snap.empty) return snap.docs[0].data() as PublicPayProfile;
+    const candidates = buildPhoneLookupCandidates(clean);
+    const allPhoneForms = Array.from(new Set([normalizedPhone, ...candidates]));
+    for (const phoneForm of allPhoneForms) {
+      const hash = await sha256Hex(phoneForm);
+      const q = query(collection(db, 'public_pay_profiles'), where('phoneHash', '==', hash), limit(1));
+      const snap = await getDocs(q);
+      if (!snap.empty) return snap.docs[0].data() as PublicPayProfile;
+    }
   }
 
   if (/^[a-zA-Z0-9_-]{12,128}$/.test(clean)) {
@@ -128,82 +144,133 @@ export async function lookupBridgeRecipient(input: string): Promise<PublicPayPro
   return null;
 }
 
+export async function syncAuthDirectoryEntries(profile: UserProfile): Promise<void> {
+  if (!profile.uid || !profile.email) return;
+  const now = new Date().toISOString();
+  const normalizedEmail = profile.email.trim().toLowerCase();
+  const emailHash = await sha256Hex(normalizedEmail);
+  const emailDocId = `email_${emailHash}`;
+  const emailEntry: AuthDirectoryEntry = {
+    id: emailDocId,
+    kind: 'EMAIL',
+    identifierHash: emailHash,
+    loginEmail: normalizedEmail,
+    uid: profile.uid,
+    country: (profile.country || 'CM').slice(0, 8),
+    createdAt: profile.createdAt || now,
+    updatedAt: now,
+  };
+
+  try {
+    await setDoc(doc(db, 'auth_directory', emailDocId), emailEntry, { merge: true });
+  } catch (err) {
+    console.warn('syncAuthDirectory email warning:', err instanceof Error ? err.message : err);
+  }
+
+  const rawPhone = (profile.phone || '').trim();
+  if (rawPhone && rawPhone !== '+237600000000') {
+    const e164 = rawPhone.startsWith('+')
+      ? rawPhone.replace(/[^\d+]/g, '')
+      : normalizeInternationalPhone(rawPhone, profile.country || 'CM');
+    if (e164.length >= 9) {
+      const phoneHash = await sha256Hex(e164);
+      const phoneDocId = `phone_${phoneHash}`;
+      const phoneEntry: AuthDirectoryEntry = {
+        id: phoneDocId,
+        kind: 'PHONE',
+        identifierHash: phoneHash,
+        loginEmail: normalizedEmail,
+        uid: profile.uid,
+        country: (profile.country || 'CM').slice(0, 8),
+        createdAt: profile.createdAt || now,
+        updatedAt: now,
+      };
+      try {
+        await setDoc(doc(db, 'auth_directory', phoneDocId), phoneEntry, { merge: true });
+      } catch (err) {
+        console.warn('syncAuthDirectory phone warning:', err instanceof Error ? err.message : err);
+      }
+    }
+  }
+}
+
+export async function checkAuthDirectoryAvailability(
+  email: string,
+  e164Phone: string,
+): Promise<{ emailTaken: boolean; phoneTaken: boolean }> {
+  let emailTaken = false;
+  let phoneTaken = false;
+  try {
+    const emailHash = await sha256Hex(email.trim().toLowerCase());
+    const emailSnap = await getDoc(doc(db, 'auth_directory', `email_${emailHash}`));
+    emailTaken = emailSnap.exists();
+  } catch {
+    // Non-blocking fallback
+  }
+  try {
+    if (e164Phone.trim().length >= 9) {
+      const phoneHash = await sha256Hex(e164Phone.trim());
+      const phoneSnap = await getDoc(doc(db, 'auth_directory', `phone_${phoneHash}`));
+      phoneTaken = phoneSnap.exists();
+    }
+  } catch {
+    // Non-blocking fallback
+  }
+  return { emailTaken, phoneTaken };
+}
+
+export async function resolveEmailFromPhoneDirectory(rawPhoneInput: string): Promise<string | null> {
+  const candidates = buildPhoneLookupCandidates(rawPhoneInput);
+  for (const e164 of candidates) {
+    try {
+      const phoneHash = await sha256Hex(e164);
+      const snap = await getDoc(doc(db, 'auth_directory', `phone_${phoneHash}`));
+      if (snap.exists()) {
+        const data = snap.data() as AuthDirectoryEntry;
+        if (data.loginEmail) return data.loginEmail;
+      }
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
 export function calculateEffectiveDepositSummary(
   grossAmount: number,
-  profile: Pick<UserProfile, 'customDepositFeePercent'> | null | undefined,
+  profile: Pick<
+    UserProfile,
+    'customDepositFeeEnabled' | 'customDepositFeeMode' | 'customDepositFeePercent' | 'customDepositFeeFixed'
+  > | null | undefined,
   settings: SystemSettings | null | undefined,
   totalOpenDebt: number,
-): {
-  feePercent: number;
-  providerFee: number;
-  netAfterFee: number;
-  debtDeducted: number;
-  netCreditedToWallet: number;
-} {
-  const rawPct =
-    typeof profile?.customDepositFeePercent === 'number'
-      ? profile.customDepositFeePercent
-      : typeof settings?.depositProviderFeePercent === 'number'
-        ? settings.depositProviderFeePercent
-        : typeof settings?.globalDepositFeePercent === 'number'
-          ? settings.globalDepositFeePercent
-          : 5;
-  const feePercent = Math.max(0, Math.min(100, rawPct));
-  const safeAmount = Number.isFinite(grossAmount) && grossAmount > 0 ? grossAmount : 0;
-  // Estimated provider fee absorbed by the platform (not deducted from client balance)
-  const providerFee = safeAmount > 0 ? Math.round((safeAmount * feePercent) / 100) : 0;
-  const netAfterFee = Math.max(0, Math.round(safeAmount * 100) / 100);
-  const safeDebt = Number.isFinite(totalOpenDebt) && totalOpenDebt > 0 ? totalOpenDebt : 0;
-  const debtDeducted = Math.min(netAfterFee, safeDebt);
-  const netCreditedToWallet = Math.max(0, Math.round((netAfterFee - debtDeducted) * 100) / 100);
-
-  return {
-    feePercent,
-    providerFee,
-    netAfterFee,
-    debtDeducted,
-    netCreditedToWallet,
-  };
+  method?: string,
+): DepositFeeBreakdown {
+  return calculateDepositBreakdown(grossAmount, method, profile, settings, totalOpenDebt);
 }
 
 export function calculateEffectiveWithdrawalSummary(
   amount: number,
-  profile: Pick<UserProfile, 'customWithdrawalFeePercent'> | null | undefined,
+  profile: Pick<
+    UserProfile,
+    'customWithdrawalFeePercent' | 'customWithdrawalCommissionEnabled'
+  > | null | undefined,
   settings: SystemSettings | null | undefined,
-): {
-  feePercent: number;
-  fee: number;
-  platformFee: number;
-  netPayout: number;
-} {
-  const rawPct =
-    typeof profile?.customWithdrawalFeePercent === 'number'
-      ? profile.customWithdrawalFeePercent
-      : typeof settings?.globalWithdrawalFeePercent === 'number'
-        ? settings.globalWithdrawalFeePercent
-        : 1.5;
-  const feePercent = Math.max(0, Math.min(100, rawPct));
-  const safeAmount = Number.isFinite(amount) && amount > 0 ? amount : 0;
-  // Estimated fee absorbed by the platform (0 charged to the client)
-  const platformFee = safeAmount > 0 ? Math.round((safeAmount * feePercent) / 100) : 0;
-  const netPayout = Math.max(0, Math.round(safeAmount * 100) / 100);
-
-  return { feePercent, fee: 0, platformFee, netPayout };
+): WithdrawalFeeBreakdown {
+  return calculateWithdrawalBreakdown(amount, profile, settings);
 }
 
-export function resolveP2PRate(fromCurrency: string, toCurrency: string): number {
+export function resolveP2PRate(
+  fromCurrency: string,
+  toCurrency: string,
+  usdRates?: Record<string, number>,
+): number {
   if (!fromCurrency || !toCurrency || fromCurrency === toCurrency) return 1;
-  const direct = DEFAULT_CORRIDORS.find(
-    (c) => c.fromCurrency === fromCurrency && c.toCurrency === toCurrency,
-  );
-  if (direct) return direct.exchangeRate;
-  const inverse = DEFAULT_CORRIDORS.find(
-    (c) => c.fromCurrency === toCurrency && c.toCurrency === fromCurrency,
-  );
-  if (inverse && inverse.exchangeRate > 0) {
-    return Math.round((1 / inverse.exchangeRate) * 10000) / 10000;
+  try {
+    return computeCrossRate(fromCurrency, toCurrency, usdRates);
+  } catch {
+    return 1;
   }
-  return 1;
 }
 
 const ADMIN_INTERNAL_DEBIT_METHODS = new Set([
@@ -235,6 +302,7 @@ export function resolveAdminTreasuryUid(
 export function calculateAdminWithdrawalSummary(
   amount: number,
   availableBalance: number,
+  minAllowedOrSettings?: number | Pick<SystemSettings, 'minWithdrawalAmount'> | null,
 ): {
   valid: boolean;
   error?: string;
@@ -245,14 +313,32 @@ export function calculateAdminWithdrawalSummary(
 } {
   const safeAvail = Number.isFinite(availableBalance) ? Math.max(0, availableBalance) : 0;
   const safeAmount = Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0;
+  const rawMin =
+    typeof minAllowedOrSettings === 'number'
+      ? minAllowedOrSettings
+      : Number(minAllowedOrSettings?.minWithdrawalAmount);
+  const effectiveMin = Math.max(
+    MIN_WITHDRAWAL_AMOUNT_FCFA,
+    Number.isFinite(rawMin) ? Math.round(rawMin) : MIN_WITHDRAWAL_AMOUNT_FCFA,
+  );
 
   if (safeAmount <= 0) {
     return {
       valid: false,
-      error: 'Veuillez saisir un montant de retrait valide.',
+      error: `Veuillez saisir un montant de retrait valide (minimum ${effectiveMin} FCFA).`,
       amount: 0,
       fee: 0,
       netPayout: 0,
+      remainingBalance: safeAvail,
+    };
+  }
+  if (safeAmount < effectiveMin) {
+    return {
+      valid: false,
+      error: `Le montant minimum de retrait administrateur est de ${effectiveMin} FCFA.`,
+      amount: safeAmount,
+      fee: 0,
+      netPayout: safeAmount,
       remainingBalance: safeAvail,
     };
   }

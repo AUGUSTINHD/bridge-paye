@@ -12,9 +12,12 @@ import { db, handleFirestoreError, OperationType } from './firebase.ts';
 import {
   DEFAULT_GLOBAL_WITHDRAWAL_BLOCKED_MSG,
   UNVERIFIED_KYC_MAX_WITHDRAWALS,
+  calculateAdminWithdrawalSummary,
   countValidWithdrawals,
   resolveP2PRate,
 } from './p2p.ts';
+import { convertCurrencyAmount, getCurrencyMeta } from './fx.ts';
+import { validateMinimumFcfaAmount } from './fees.ts';
 import type {
   DebtRecord,
   LedgerEntry,
@@ -41,22 +44,39 @@ export async function executeDeposit(params: {
   amount: number;
   fee: number;
   providerFee?: number;
+  commissionRate?: number;
+  commissionSource?: string;
   currency: string;
   method: string;
   providerReference: string;
   idempotencyKey: string;
   adminTreasuryUid?: string;
+  systemSettings?: SystemSettings | null;
 }): Promise<TransactionRecord> {
+  const minCheck = validateMinimumFcfaAmount(
+    params.amount,
+    params.currency,
+    'DEPOSIT',
+    params.systemSettings,
+  );
+  if (!minCheck.valid) {
+    throw new Error(minCheck.error || 'Le montant minimum de dépôt est de 500 FCFA.');
+  }
+
   const now = new Date().toISOString();
-  const safeIdem = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 110);
+  const safeIdem = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
   const txId = safeIdem ? `tx_dep_${safeIdem}` : generateId('tx');
   const reference = generateReference('DEP');
-  // Fees are borne by the platform: 100% of deposit amount is credited before any auto debt cut
-  const absorbedProviderFee = Math.max(
-    0,
-    Math.round(Number(params.providerFee ?? params.fee ?? 0) * 100) / 100,
+  // BRIDGE deposit fee (only when explicitly enabled by admin). Aggregator fee is tracked separately and NEVER double-deducted.
+  const bridgeFee = Math.min(
+    Math.max(0, Math.round(Number(params.amount || 0) * 100) / 100),
+    Math.max(0, Math.round(Number(params.fee || 0) * 100) / 100),
   );
-  const netAfterProviderFee = Math.max(0, Math.round(params.amount * 100) / 100);
+  const separateProviderFee = Math.max(
+    0,
+    Math.round(Number(params.providerFee || 0) * 100) / 100,
+  );
+  const netAfterBridgeFee = Math.max(0, Math.round((params.amount - bridgeFee) * 100) / 100);
 
   try {
     const existing = await getDocs(
@@ -84,7 +104,10 @@ export async function executeDeposit(params: {
     const treasuryUid =
       params.adminTreasuryUid && params.adminTreasuryUid !== params.profile.uid
         ? params.adminTreasuryUid
-        : undefined;
+        : params.systemSettings?.adminTreasuryUid &&
+            params.systemSettings.adminTreasuryUid !== params.profile.uid
+          ? params.systemSettings.adminTreasuryUid
+          : undefined;
 
     let createdTx!: TransactionRecord;
 
@@ -104,7 +127,13 @@ export async function executeDeposit(params: {
       const wallet = walletSnap.data() as Wallet;
 
       const treasuryRef = treasuryUid ? doc(db, 'wallets', treasuryUid) : null;
-      const treasurySnap = treasuryRef ? await transaction.get(treasuryRef) : null;
+      const depFeeTxId = `tx_dep_fee_${txId}`.slice(0, 128);
+      const depFeeTxRef = bridgeFee > 0 && treasuryUid ? doc(db, 'transactions', depFeeTxId) : null;
+
+      const [treasurySnap, depFeeTxSnap] = await Promise.all([
+        treasuryRef ? transaction.get(treasuryRef) : Promise.resolve(null),
+        depFeeTxRef ? transaction.get(depFeeTxRef) : Promise.resolve(null),
+      ]);
       const treasuryWallet = treasurySnap?.exists() ? (treasurySnap.data() as Wallet) : null;
 
       // Read latest debt snapshots transactionally
@@ -120,7 +149,7 @@ export async function executeDeposit(params: {
         }
       }
 
-      let remainingNet = netAfterProviderFee;
+      let remainingNet = netAfterBridgeFee;
       let totalDebtCut = 0;
 
       for (const { ref: dRef, data: dData } of debtEntries) {
@@ -161,6 +190,7 @@ export async function executeDeposit(params: {
       const finalUserCredit = remainingNet;
       const beforeAvail = Number(wallet.availableBalance || 0);
       const afterAvail = Math.round((beforeAvail + finalUserCredit) * 100) / 100;
+      const nextWalletFees = Math.round((Number(wallet.totalFees || 0) + bridgeFee) * 100) / 100;
 
       createdTx = {
         id: txId,
@@ -168,7 +198,7 @@ export async function executeDeposit(params: {
         userId: params.profile.uid,
         type: 'DEPOSIT',
         amount: params.amount,
-        fee: 0,
+        fee: bridgeFee,
         netAmount: finalUserCredit,
         currency: params.currency,
         senderName: `${params.profile.firstName} ${params.profile.lastName}`.trim(),
@@ -179,9 +209,17 @@ export async function executeDeposit(params: {
         status: 'COMPLETED',
         riskScore: 8,
         idempotencyKey: params.idempotencyKey,
-        providerFee: absorbedProviderFee,
+        providerFee: separateProviderFee,
         debtDeducted: totalDebtCut,
+        providerReference: params.providerReference.slice(0, 128),
         ...(treasuryUid ? { adminFeeRecipientId: treasuryUid } : {}),
+        ...(bridgeFee > 0 && typeof params.commissionRate === 'number'
+          ? { commissionRate: params.commissionRate }
+          : {}),
+        ...(bridgeFee > 0 && params.commissionSource
+          ? { commissionSource: params.commissionSource.slice(0, 64) }
+          : {}),
+        ...(bridgeFee > 0 ? { bridgeFeeType: 'DEPOSIT_FEE' as const } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -197,10 +235,13 @@ export async function executeDeposit(params: {
         currency: params.currency,
         balanceBefore: beforeAvail,
         balanceAfter: afterAvail,
-        description:
+        description: (
           totalDebtCut > 0
-            ? `Dépôt ${params.method} (net après ${totalDebtCut} ${params.currency} de dette coupée)`
-            : `Dépôt via ${params.method} (frais pris en charge par BRIDGE)`,
+            ? `Dépôt ${params.method} (net après ${bridgeFee > 0 ? `${bridgeFee} frais BRIDGE et ` : ''}${totalDebtCut} ${params.currency} dette coupée)`
+            : bridgeFee > 0
+              ? `Dépôt ${params.method} (net après ${bridgeFee} ${params.currency} de frais BRIDGE)`
+              : `Dépôt automatique confirmé via ${params.method}`
+        ).slice(0, 240),
         createdAt: now,
       };
 
@@ -211,37 +252,100 @@ export async function executeDeposit(params: {
         reference,
         entryType: 'DEBIT',
         accountBucket: 'FEES',
-        amount: 0,
+        amount: bridgeFee,
         currency: params.currency,
-        balanceBefore: wallet.totalFees,
-        balanceAfter: wallet.totalFees,
-        description:
-          absorbedProviderFee > 0
-            ? `Frais prestataire (${absorbedProviderFee} ${params.currency}) pris en charge par BRIDGE`
-            : `Dépôt ${reference} sans frais client`,
+        balanceBefore: Number(wallet.totalFees || 0),
+        balanceAfter: nextWalletFees,
+        description: (
+          bridgeFee > 0
+            ? `Frais BRIDGE dépôt ${reference} (${bridgeFee} ${params.currency})`
+            : separateProviderFee > 0
+              ? `Frais agrégateur (${separateProviderFee} ${params.currency}) séparés — 0 frais BRIDGE`
+              : `Dépôt ${reference} sans frais BRIDGE`
+        ).slice(0, 240),
         createdAt: now,
       };
 
       transaction.update(walletRef, {
         availableBalance: afterAvail,
-        totalDeposited: Math.round((wallet.totalDeposited + params.amount) * 100) / 100,
-        totalFees: wallet.totalFees,
+        totalDeposited: Math.round((Number(wallet.totalDeposited || 0) + finalUserCredit) * 100) / 100,
+        totalFees: nextWalletFees,
         updatedAt: now,
       });
 
-      transaction.set(doc(db, 'transactions', txId), createdTx);
+      transaction.set(txRef, createdTx);
       transaction.set(doc(db, 'ledger_entries', creditEntry.id), creditEntry);
       transaction.set(doc(db, 'ledger_entries', feeEntry.id), feeEntry);
 
-      if (totalDebtCut > 0 && treasuryRef && treasuryWallet && treasuryUid) {
-        const tBefore = Number(treasuryWallet.availableBalance || 0);
-        const tAfter = Math.round((tBefore + totalDebtCut) * 100) / 100;
+      // Accumulate all admin treasury credits (BRIDGE deposit fee + debt cut) into a SINGLE atomic wallet update
+      let tRunning = treasuryWallet ? Number(treasuryWallet.availableBalance || 0) : 0;
+      let tReceived = treasuryWallet ? Number(treasuryWallet.totalReceived || 0) : 0;
+      let tFees = treasuryWallet ? Number(treasuryWallet.totalFees || 0) : 0;
+      let treasuryTouched = false;
 
-        transaction.update(treasuryRef, {
-          availableBalance: tAfter,
-          totalReceived: Math.round((Number(treasuryWallet.totalReceived || 0) + totalDebtCut) * 100) / 100,
+      if (
+        bridgeFee > 0 &&
+        treasuryRef &&
+        treasuryWallet &&
+        treasuryUid &&
+        depFeeTxRef &&
+        !depFeeTxSnap?.exists()
+      ) {
+        const feeBefore = tRunning;
+        tRunning = Math.round((feeBefore + bridgeFee) * 100) / 100;
+        tReceived = Math.round((tReceived + bridgeFee) * 100) / 100;
+        tFees = Math.round((tFees + bridgeFee) * 100) / 100;
+        treasuryTouched = true;
+
+        const adminFeeLedgerId = generateId('ldg');
+        transaction.set(doc(db, 'ledger_entries', adminFeeLedgerId), {
+          id: adminFeeLedgerId,
+          userId: treasuryUid,
+          transactionId: depFeeTxId,
+          reference: `${reference}-FEE`.slice(0, 64),
+          entryType: 'CREDIT',
+          accountBucket: 'AVAILABLE',
+          amount: bridgeFee,
+          currency: params.currency,
+          balanceBefore: feeBefore,
+          balanceAfter: tRunning,
+          description: `Frais BRIDGE dépôt (${params.profile.firstName} ${params.profile.lastName})`.slice(0, 240),
+          createdAt: now,
+        });
+
+        transaction.set(depFeeTxRef, {
+          id: depFeeTxId,
+          reference: `${reference}-FEE`.slice(0, 64),
+          userId: treasuryUid,
+          relatedUserId: params.profile.uid,
+          type: 'DEPOSIT',
+          amount: bridgeFee,
+          fee: 0,
+          netAmount: bridgeFee,
+          currency: params.currency,
+          senderName: `${params.profile.firstName} ${params.profile.lastName}`.trim().slice(0, 120),
+          recipientName: 'Revenus Commissions BRIDGE',
+          countryFrom: params.profile.country,
+          countryTo: params.profile.country,
+          method: 'Commission BRIDGE Dépôt',
+          status: 'COMPLETED',
+          riskScore: 0,
+          idempotencyKey: `${params.idempotencyKey}_dep_fee`.slice(0, 128),
+          adminFeeRecipientId: treasuryUid,
+          ...(typeof params.commissionRate === 'number' ? { commissionRate: params.commissionRate } : {}),
+          ...(params.commissionSource ? { commissionSource: params.commissionSource.slice(0, 64) } : {}),
+          bridgeFeeType: 'DEPOSIT_FEE',
+          providerReference: params.providerReference.slice(0, 128),
+          createdAt: now,
           updatedAt: now,
         });
+      }
+
+      if (totalDebtCut > 0 && treasuryRef && treasuryWallet && treasuryUid) {
+        const debtBefore = tRunning;
+        tRunning = Math.round((debtBefore + totalDebtCut) * 100) / 100;
+        tReceived = Math.round((tReceived + totalDebtCut) * 100) / 100;
+        treasuryTouched = true;
 
         const adminLedgerId = generateId('ldg');
         transaction.set(doc(db, 'ledger_entries', adminLedgerId), {
@@ -253,16 +357,16 @@ export async function executeDeposit(params: {
           accountBucket: 'AVAILABLE',
           amount: totalDebtCut,
           currency: params.currency,
-          balanceBefore: tBefore,
-          balanceAfter: tAfter,
-          description: `Recouvrement dette auto (${params.profile.firstName} ${params.profile.lastName})`,
+          balanceBefore: debtBefore,
+          balanceAfter: tRunning,
+          description: `Recouvrement dette auto (${params.profile.firstName} ${params.profile.lastName})`.slice(0, 240),
           createdAt: now,
         });
 
         const adminTxId = generateId('tx');
         transaction.set(doc(db, 'transactions', adminTxId), {
           id: adminTxId,
-          reference: `${reference}-DBT`,
+          reference: `${reference}-DBT`.slice(0, 64),
           userId: treasuryUid,
           relatedUserId: params.profile.uid,
           type: 'DEBT_REPAYMENT',
@@ -270,14 +374,14 @@ export async function executeDeposit(params: {
           fee: 0,
           netAmount: totalDebtCut,
           currency: params.currency,
-          senderName: `${params.profile.firstName} ${params.profile.lastName}`.trim(),
+          senderName: `${params.profile.firstName} ${params.profile.lastName}`.trim().slice(0, 120),
           recipientName: 'Compte Administrateur BRIDGE',
           countryFrom: params.profile.country,
           countryTo: params.profile.country,
           method: 'Coupure dette automatique',
           status: 'COMPLETED',
           riskScore: 0,
-          idempotencyKey: `${params.idempotencyKey}_admin_debt`,
+          idempotencyKey: `${params.idempotencyKey}_admin_debt`.slice(0, 128),
           createdAt: now,
           updatedAt: now,
         });
@@ -288,9 +392,18 @@ export async function executeDeposit(params: {
           userId: treasuryUid,
           category: 'DEBT',
           title: 'Dette client recouvrée automatiquement',
-          message: `${totalDebtCut} ${params.currency} prélevés sur le dépôt de ${params.profile.firstName} ${params.profile.lastName} et crédités sur votre compte.`,
+          message: `${totalDebtCut} ${params.currency} prélevés sur le dépôt de ${params.profile.firstName} ${params.profile.lastName} et crédités sur votre compte.`.slice(0, 400),
           read: false,
           createdAt: now,
+        });
+      }
+
+      if (treasuryTouched && treasuryRef && treasuryWallet) {
+        transaction.update(treasuryRef, {
+          availableBalance: tRunning,
+          totalReceived: tReceived,
+          totalFees: tFees,
+          updatedAt: now,
         });
       }
 
@@ -299,11 +412,14 @@ export async function executeDeposit(params: {
         id: notifId,
         userId: params.profile.uid,
         category: 'TRANSACTION',
-        title: totalDebtCut > 0 ? 'Dépôt crédité (dette déduite)' : 'Dépôt crédité',
-        message:
+        title: totalDebtCut > 0 ? 'Dépôt crédité (dette déduite)' : 'Dépôt crédité automatiquement',
+        message: (
           totalDebtCut > 0
-            ? `Dépôt ${params.amount} ${params.currency} (frais pris en charge par BRIDGE) : ${totalDebtCut} dette coupée, ${finalUserCredit} crédités.`
-            : `Votre dépôt de ${params.amount} ${params.currency} a été crédité intégralement (frais pris en charge par BRIDGE).`,
+            ? `Dépôt ${params.amount} ${params.currency} confirmé : ${bridgeFee > 0 ? `${bridgeFee} frais BRIDGE, ` : ''}${totalDebtCut} dette coupée, ${finalUserCredit} ${params.currency} crédités.`
+            : bridgeFee > 0
+              ? `Votre dépôt de ${params.amount} ${params.currency} a été confirmé (${bridgeFee} ${params.currency} de frais BRIDGE, ${finalUserCredit} ${params.currency} crédités).`
+              : `Votre dépôt de ${params.amount} ${params.currency} a été confirmé et crédité automatiquement sur votre portefeuille.`
+        ).slice(0, 400),
         read: false,
         createdAt: now,
       });
@@ -321,6 +437,10 @@ export async function executeP2PTransfer(params: {
   amount: number;
   feePercent: number;
   currency: string;
+  exchangeRate?: number;
+  targetAmount?: number;
+  fxSource?: string;
+  fxRateTimestamp?: string;
   methodLabel?: string;
   adminTreasuryUid?: string;
   idempotencyKey: string;
@@ -342,12 +462,38 @@ export async function executeP2PTransfer(params: {
   const senderTxId = generateId('tx');
   const recipientTxId = generateId('tx');
   const reference = generateReference('P2P');
+  const srcMeta = getCurrencyMeta(params.currency);
+  const recipientCurrency = (params.recipient.primaryCurrency || params.currency).toUpperCase();
+  const destMeta = getCurrencyMeta(recipientCurrency);
+  const roundForCurrency = (val: number, decimals: 0 | 2) =>
+    decimals === 0 ? Math.round(val) : Math.round(val * 100) / 100;
+
   // Fees are borne by the platform: 0 charged to the sender
   const fee = 0;
-  const totalDebit = Math.round(params.amount * 100) / 100;
-  const rate = resolveP2PRate(params.currency, params.recipient.primaryCurrency || params.currency);
-  const creditedToRecipient = Math.round(params.amount * rate * 100) / 100;
-  const recipientCurrency = params.recipient.primaryCurrency || params.currency;
+  const totalDebit = roundForCurrency(params.amount, srcMeta.decimals);
+  const fallbackRate = resolveP2PRate(params.currency, recipientCurrency);
+  const resolvedRate =
+    typeof params.exchangeRate === 'number' &&
+    Number.isFinite(params.exchangeRate) &&
+    params.exchangeRate > 0
+      ? params.exchangeRate
+      : fallbackRate;
+  const conversion = convertCurrencyAmount(
+    totalDebit,
+    params.currency,
+    recipientCurrency,
+    undefined,
+    resolvedRate,
+  );
+  const rate = conversion.exchangeRate;
+  const creditedToRecipient =
+    typeof params.targetAmount === 'number' &&
+    Number.isFinite(params.targetAmount) &&
+    params.targetAmount > 0
+      ? roundForCurrency(params.targetAmount, destMeta.decimals)
+      : conversion.convertedAmount;
+  const fxSource = (params.fxSource || 'BRIDGE_MARKET_FX').slice(0, 64);
+  const fxRateTimestamp = (params.fxRateTimestamp || now).slice(0, 64);
   const treasuryUid = undefined;
 
   try {
@@ -376,9 +522,12 @@ export async function executeP2PTransfer(params: {
         throw new Error('Solde disponible insuffisant pour couvrir le transfert P2P et les frais.');
       }
 
-      const afterSenderAvail = Math.round((beforeSenderAvail - totalDebit) * 100) / 100;
+      const afterSenderAvail = roundForCurrency(beforeSenderAvail - totalDebit, srcMeta.decimals);
       const beforeRecipientAvail = Number(recipientWallet.availableBalance || 0);
-      const afterRecipientAvail = Math.round((beforeRecipientAvail + creditedToRecipient) * 100) / 100;
+      const afterRecipientAvail = roundForCurrency(
+        beforeRecipientAvail + creditedToRecipient,
+        destMeta.decimals,
+      );
 
       const senderFullName = `${params.senderProfile.firstName} ${params.senderProfile.lastName}`.trim();
       const methodName = (params.methodLabel || `BRIDGE P2P (${params.recipient.payCode})`).slice(0, 64);
@@ -389,13 +538,15 @@ export async function executeP2PTransfer(params: {
         userId: params.senderProfile.uid,
         relatedUserId: params.recipient.uid,
         type: 'TRANSFER',
-        amount: params.amount,
+        amount: totalDebit,
         fee,
         netAmount: totalDebit,
-        currency: params.currency,
+        currency: params.currency.toUpperCase(),
         targetAmount: creditedToRecipient,
         targetCurrency: recipientCurrency,
         exchangeRate: rate,
+        fxSource,
+        fxRateTimestamp,
         senderName: senderFullName,
         recipientName: params.recipient.displayName,
         countryFrom: params.senderProfile.country,
@@ -419,6 +570,11 @@ export async function executeP2PTransfer(params: {
         fee: 0,
         netAmount: creditedToRecipient,
         currency: recipientCurrency,
+        targetAmount: totalDebit,
+        targetCurrency: params.currency.toUpperCase(),
+        exchangeRate: rate,
+        fxSource,
+        fxRateTimestamp,
         senderName: senderFullName,
         recipientName: params.recipient.displayName,
         countryFrom: params.senderProfile.country,
@@ -562,6 +718,8 @@ export async function executeTransfer(params: {
   targetAmount: number;
   targetCurrency: string;
   exchangeRate: number;
+  fxSource?: string;
+  fxRateTimestamp?: string;
   recipientName: string;
   countryTo: string;
   method: string;
@@ -579,10 +737,17 @@ export async function executeTransfer(params: {
   const now = new Date().toISOString();
   const txId = generateId('tx');
   const reference = generateReference('TRF');
+  const srcMeta = getCurrencyMeta(params.currency);
+  const destMeta = getCurrencyMeta(params.targetCurrency);
+  const roundForCurrency = (val: number, decimals: 0 | 2) =>
+    decimals === 0 ? Math.round(val) : Math.round(val * 100) / 100;
   // Fees are borne by the platform: sender is only debited the transfer amount
-  const absorbedFee = Math.max(0, Math.round(Number(params.providerFee ?? params.fee ?? 0) * 100) / 100);
+  const absorbedFee = Math.max(0, roundForCurrency(Number(params.providerFee ?? params.fee ?? 0), srcMeta.decimals));
   const clientFee = 0;
-  const totalDebit = Math.round(params.amount * 100) / 100;
+  const totalDebit = roundForCurrency(params.amount, srcMeta.decimals);
+  const cleanTargetAmount = roundForCurrency(params.targetAmount, destMeta.decimals);
+  const fxSource = (params.fxSource || 'BRIDGE_MARKET_FX').slice(0, 64);
+  const fxRateTimestamp = (params.fxRateTimestamp || now).slice(0, 64);
 
   try {
     const existing = await getDocs(
@@ -611,20 +776,22 @@ export async function executeTransfer(params: {
         throw new Error('Solde disponible insuffisant pour couvrir le montant et les frais.');
       }
 
-      const afterAvail = Math.round((beforeAvail - totalDebit) * 100) / 100;
+      const afterAvail = roundForCurrency(beforeAvail - totalDebit, srcMeta.decimals);
 
       createdTx = {
         id: txId,
         reference,
         userId: params.profile.uid,
         type: 'TRANSFER',
-        amount: params.amount,
+        amount: totalDebit,
         fee: clientFee,
         netAmount: totalDebit,
-        currency: params.currency,
-        targetAmount: params.targetAmount,
-        targetCurrency: params.targetCurrency,
+        currency: params.currency.toUpperCase(),
+        targetAmount: cleanTargetAmount,
+        targetCurrency: params.targetCurrency.toUpperCase(),
         exchangeRate: params.exchangeRate,
+        fxSource,
+        fxRateTimestamp,
         senderName: `${params.profile.firstName} ${params.profile.lastName}`.trim(),
         recipientName: params.recipientName,
         countryFrom: params.profile.country,
@@ -942,6 +1109,9 @@ export async function reserveWithdrawal(params: {
   amount: number;
   fee: number;
   providerFee?: number;
+  commissionRate?: number;
+  commissionSource?: string;
+  adminTreasuryUid?: string;
   currency: string;
   recipientName: string;
   method: string;
@@ -968,19 +1138,32 @@ export async function reserveWithdrawal(params: {
   }
 
   const totalDebit = Math.round(Number(params.amount || 0) * 100) / 100;
-  // Fees are borne by the platform: client receives 100% of requested withdrawal
-  const absorbedFee = Math.max(0, Math.round(Number(params.providerFee ?? params.fee ?? 0) * 100) / 100);
-  const cleanFee = 0;
-  const netPayout = totalDebit;
-  if (!Number.isFinite(totalDebit) || totalDebit <= 0) {
-    throw new Error('Montant de retrait invalide.');
+  const minCheck = validateMinimumFcfaAmount(
+    totalDebit,
+    params.currency,
+    'WITHDRAWAL',
+    params.systemSettings,
+  );
+  if (!minCheck.valid) {
+    throw new Error(minCheck.error || 'Le montant minimum de retrait est de 500 FCFA.');
+  }
+
+  const cleanFee = Math.min(totalDebit, Math.max(0, Math.round(Number(params.fee || 0) * 100) / 100));
+  const separateProviderFee = Math.max(0, Math.round(Number(params.providerFee || 0) * 100) / 100);
+  const netPayout = Math.max(0, Math.round((totalDebit - cleanFee) * 100) / 100);
+  if (netPayout <= 0) {
+    throw new Error('Le montant net à transférer doit être supérieur à zéro.');
   }
 
   const now = new Date().toISOString();
-  const safeIdem = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 110);
+  const safeIdem = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
   const txId = safeIdem ? `tx_wdr_${safeIdem}` : generateId('tx');
   const reference = (params.reference || generateReference('WDR')).slice(0, 64);
-  const treasuryUid = undefined;
+  const resolvedTreasury = params.adminTreasuryUid || params.systemSettings?.adminTreasuryUid;
+  const treasuryUid =
+    cleanFee > 0 && resolvedTreasury && resolvedTreasury !== params.profile.uid
+      ? resolvedTreasury
+      : undefined;
 
   try {
     const existingSnap = await getDocs(
@@ -1066,7 +1249,16 @@ export async function reserveWithdrawal(params: {
         status: 'PENDING',
         riskScore: Math.min(100, Math.max(0, Number(params.riskScore || 0))),
         idempotencyKey: params.idempotencyKey.slice(0, 128),
-        ...(absorbedFee > 0 ? { providerFee: absorbedFee } : {}),
+        ...(separateProviderFee > 0 ? { providerFee: separateProviderFee } : {}),
+        ...(treasuryUid ? { adminFeeRecipientId: treasuryUid } : {}),
+        ...(cleanFee > 0 && typeof params.commissionRate === 'number'
+          ? { commissionRate: params.commissionRate }
+          : {}),
+        ...(cleanFee > 0 && params.commissionSource
+          ? { commissionSource: params.commissionSource.slice(0, 64) }
+          : {}),
+        ...(cleanFee > 0 ? { bridgeFeeType: 'WITHDRAWAL_COMMISSION' as const } : {}),
+        ...(params.providerReference ? { providerReference: params.providerReference.slice(0, 128) } : {}),
         createdAt: now,
         updatedAt: now,
       };
@@ -1084,8 +1276,10 @@ export async function reserveWithdrawal(params: {
         balanceAfter: afterAvail,
         description: (
           params.requiresManualReview
-            ? `Réservation retrait ${params.method} (validation manuelle)`
-            : `Réservation retrait ${params.method} en cours de traitement`
+            ? `Réservation retrait ${params.method} (contrôle sécurité)`
+            : cleanFee > 0
+              ? `Réservation retrait ${params.method} (net ${netPayout} + commission BRIDGE ${cleanFee} ${params.currency})`
+              : `Réservation retrait ${params.method} en cours de traitement`
         ).slice(0, 240),
         createdAt: now,
       };
@@ -1105,12 +1299,11 @@ export async function reserveWithdrawal(params: {
         userId: params.profile.uid,
         category: 'TRANSACTION',
         title: params.requiresManualReview
-          ? 'Retrait en attente de validation'
-          : 'Retrait en cours de traitement',
-        message: `Montant de ${totalDebit} ${params.currency} réservé pour le retrait ${reference} (net versé ${netPayout} ${params.currency}).`.slice(
-          0,
-          400,
-        ),
+          ? 'Retrait en attente de vérification'
+          : 'Retrait transmis à l’agrégateur',
+        message: `Retrait ${reference} de ${totalDebit} ${params.currency} en cours${
+          cleanFee > 0 ? ` (commission BRIDGE ${cleanFee} ${params.currency}, net versé ${netPayout} ${params.currency})` : ` (net versé ${netPayout} ${params.currency})`
+        }.`.slice(0, 400),
         read: false,
         createdAt: now,
       });
@@ -1126,6 +1319,7 @@ export async function finalizeWithdrawalSuccess(params: {
   profile: UserProfile;
   systemSettings?: SystemSettings | null;
   txId: string;
+  providerReference?: string;
 }): Promise<TransactionRecord> {
   const now = new Date().toISOString();
 
@@ -1190,11 +1384,14 @@ export async function finalizeWithdrawalSuccess(params: {
         updatedAt: now,
       });
 
-      // Strictly update only ['status', 'updatedAt'] per firestore.rules owner rule
-      transaction.update(txRef, {
+      const txUpdate: Record<string, unknown> = {
         status: 'COMPLETED',
         updatedAt: now,
-      });
+      };
+      if (params.providerReference) {
+        txUpdate.providerReference = params.providerReference.slice(0, 128);
+      }
+      transaction.update(txRef, txUpdate);
 
       if (userSnap.exists()) {
         const freshProfile = userSnap.data() as UserProfile;
@@ -1224,7 +1421,7 @@ export async function finalizeWithdrawalSuccess(params: {
           currency: currentTx.currency,
           balanceBefore: Number(wallet.totalFees || 0),
           balanceAfter: nextFees,
-          description: `Frais retrait confirmé ${currentTx.reference}`.slice(0, 240),
+          description: `Commission BRIDGE retrait confirmé ${currentTx.reference}`.slice(0, 240),
           createdAt: now,
         };
         transaction.set(doc(db, 'ledger_entries', feeEntry.id), feeEntry);
@@ -1244,6 +1441,7 @@ export async function finalizeWithdrawalSuccess(params: {
             availableBalance: tAfter,
             totalReceived:
               Math.round((Number(tWallet.totalReceived || 0) + currentTx.fee) * 100) / 100,
+            totalFees: Math.round((Number(tWallet.totalFees || 0) + currentTx.fee) * 100) / 100,
             updatedAt: now,
           });
 
@@ -1251,15 +1449,15 @@ export async function finalizeWithdrawalSuccess(params: {
           transaction.set(doc(db, 'ledger_entries', adminLedgerId), {
             id: adminLedgerId,
             userId: treasuryUid,
-            transactionId: currentTx.id,
-            reference: currentTx.reference,
+            transactionId: adminFeeTxId,
+            reference: `${currentTx.reference}-FEE`.slice(0, 64),
             entryType: 'CREDIT',
             accountBucket: 'AVAILABLE',
             amount: currentTx.fee,
             currency: currentTx.currency,
             balanceBefore: tBefore,
             balanceAfter: tAfter,
-            description: `Frais retrait client (${currentTx.senderName})`.slice(0, 240),
+            description: `Commission BRIDGE retrait (${currentTx.senderName})`.slice(0, 240),
             createdAt: now,
           });
 
@@ -1274,15 +1472,35 @@ export async function finalizeWithdrawalSuccess(params: {
             netAmount: currentTx.fee,
             currency: currentTx.currency,
             senderName: currentTx.senderName.slice(0, 120),
-            recipientName: 'Commission Admin Retrait',
+            recipientName: 'Revenus Commissions BRIDGE',
             countryFrom: currentTx.countryFrom || params.profile.country,
             countryTo: currentTx.countryTo || params.profile.country,
-            method: 'Frais retrait confirmé',
+            method: 'Commission BRIDGE Retrait',
             status: 'COMPLETED',
             riskScore: 0,
             idempotencyKey: `${currentTx.idempotencyKey}_admin_fee`.slice(0, 128),
+            adminFeeRecipientId: treasuryUid,
+            ...(typeof currentTx.commissionRate === 'number'
+              ? { commissionRate: currentTx.commissionRate }
+              : {}),
+            ...(currentTx.commissionSource ? { commissionSource: currentTx.commissionSource } : {}),
+            bridgeFeeType: 'WITHDRAWAL_COMMISSION',
+            ...(params.providerReference || currentTx.providerReference
+              ? { providerReference: (params.providerReference || currentTx.providerReference || '').slice(0, 128) }
+              : {}),
             createdAt: now,
             updatedAt: now,
+          });
+
+          const adminNotifId = generateId('ntf');
+          transaction.set(doc(db, 'notifications', adminNotifId), {
+            id: adminNotifId,
+            userId: treasuryUid,
+            category: 'TRANSACTION',
+            title: 'Commission retrait créditée',
+            message: `+${currentTx.fee} ${currentTx.currency} de commission BRIDGE crédités sur votre portefeuille revenus (${currentTx.reference}).`.slice(0, 400),
+            read: false,
+            createdAt: now,
           });
         }
       }
@@ -1304,6 +1522,7 @@ export async function finalizeWithdrawalSuccess(params: {
       settledTx = {
         ...currentTx,
         status: 'COMPLETED',
+        ...(params.providerReference ? { providerReference: params.providerReference.slice(0, 128) } : {}),
         updatedAt: now,
       };
     });
@@ -1318,6 +1537,7 @@ export async function releaseFailedWithdrawal(params: {
   profile: UserProfile;
   txId: string;
   failureReason?: string;
+  providerReference?: string;
 }): Promise<TransactionRecord> {
   const now = new Date().toISOString();
 
@@ -1361,11 +1581,14 @@ export async function releaseFailedWithdrawal(params: {
         updatedAt: now,
       });
 
-      // Strictly update only ['status', 'updatedAt'] per firestore.rules owner rule
-      transaction.update(txRef, {
+      const txUpdate: Record<string, unknown> = {
         status: 'FAILED',
         updatedAt: now,
-      });
+      };
+      if (params.providerReference) {
+        txUpdate.providerReference = params.providerReference.slice(0, 128);
+      }
+      transaction.update(txRef, txUpdate);
 
       const releaseEntry: LedgerEntry = {
         id: generateId('ldg'),
@@ -1393,7 +1616,7 @@ export async function releaseFailedWithdrawal(params: {
         title: 'Retrait échoué — montant libéré',
         message: `Le retrait ${currentTx.reference} n’a pas abouti${
           params.failureReason ? ` (${params.failureReason})` : ''
-        }. Votre montant de ${currentTx.amount} ${currentTx.currency} a été recrédité sur votre solde disponible.`.slice(
+        }. Votre montant intégral de ${currentTx.amount} ${currentTx.currency} a été recrédité sur votre solde disponible.`.slice(
           0,
           400,
         ),
@@ -1404,6 +1627,7 @@ export async function releaseFailedWithdrawal(params: {
       failedTx = {
         ...currentTx,
         status: 'FAILED',
+        ...(params.providerReference ? { providerReference: params.providerReference.slice(0, 128) } : {}),
         updatedAt: now,
       };
     });
@@ -1854,7 +2078,7 @@ export async function adminAdjustWalletBalance(params: {
   }
 }
 
-export async function executeAdminWithdrawal(params: {
+export async function reserveAdminWithdrawal(params: {
   adminProfile: UserProfile;
   treasuryUid: string;
   amount: number;
@@ -1862,20 +2086,19 @@ export async function executeAdminWithdrawal(params: {
   recipientName: string;
   recipientAccount: string;
   method: string;
-  providerReference?: string;
+  reference?: string;
   idempotencyKey: string;
+  systemSettings?: SystemSettings | null;
 }): Promise<TransactionRecord> {
   const totalDebit = Math.round(Number(params.amount || 0) * 100) / 100;
-  if (!Number.isFinite(totalDebit) || totalDebit <= 0) {
-    throw new Error('Veuillez saisir un montant de retrait valide.');
-  }
   if (!params.treasuryUid) {
     throw new Error('Compte administrateur introuvable.');
   }
 
   const now = new Date().toISOString();
-  const txId = generateId('tx');
-  const reference = generateReference('ADMW');
+  const safeIdem = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  const txId = safeIdem ? `tx_admw_${safeIdem}` : generateId('tx');
+  const reference = (params.reference || generateReference('ADMW')).slice(0, 64);
 
   try {
     const existing = await getDocs(
@@ -1893,6 +2116,13 @@ export async function executeAdminWithdrawal(params: {
     let createdTx!: TransactionRecord;
 
     await runTransaction(db, async (transaction) => {
+      const txRef = doc(db, 'transactions', txId);
+      const existingTxSnap = await transaction.get(txRef);
+      if (existingTxSnap.exists()) {
+        createdTx = existingTxSnap.data() as TransactionRecord;
+        return;
+      }
+
       const treasuryRef = doc(db, 'wallets', params.treasuryUid);
       const treasurySnap = await transaction.get(treasuryRef);
       if (!treasurySnap.exists()) {
@@ -1901,12 +2131,18 @@ export async function executeAdminWithdrawal(params: {
 
       const wallet = treasurySnap.data() as Wallet;
       const beforeAvail = Number(wallet.availableBalance || 0);
-      if (beforeAvail < totalDebit) {
-        throw new Error('Solde administrateur insuffisant pour effectuer ce retrait.');
+      const validation = calculateAdminWithdrawalSummary(
+        totalDebit,
+        beforeAvail,
+        params.systemSettings,
+      );
+      if (!validation.valid) {
+        throw new Error(validation.error || 'Retrait administrateur invalide.');
       }
 
       const afterAvail = Math.round((beforeAvail - totalDebit) * 100) / 100;
-      const currency = params.currency || wallet.primaryCurrency || 'XAF';
+      const nextPending = Math.round((Number(wallet.pendingBalance || 0) + totalDebit) * 100) / 100;
+      const currency = (params.currency || wallet.primaryCurrency || 'XAF').slice(0, 8);
       const recipientLabel =
         `${params.recipientName.trim() || 'Administrateur BRIDGE'} (${params.recipientAccount.trim()})`.slice(
           0,
@@ -1922,33 +2158,30 @@ export async function executeAdminWithdrawal(params: {
         fee: 0,
         netAmount: totalDebit,
         currency,
-        senderName: 'Compte Administrateur BRIDGE',
+        senderName: 'Compte Revenus Administrateur BRIDGE',
         recipientName: recipientLabel,
         countryFrom: params.adminProfile.country || 'CM',
         countryTo: params.adminProfile.country || 'CM',
-        method: (params.providerReference
-          ? `${params.method} (${params.providerReference})`
-          : params.method
-        ).slice(0, 64),
-        status: 'COMPLETED',
+        method: params.method.slice(0, 64),
+        status: 'PENDING',
         riskScore: 0,
-        idempotencyKey: params.idempotencyKey,
+        idempotencyKey: params.idempotencyKey.slice(0, 128),
         createdAt: now,
         updatedAt: now,
       };
 
-      const debitEntry: LedgerEntry = {
+      const reserveEntry: LedgerEntry = {
         id: generateId('ldg'),
         userId: params.treasuryUid,
         transactionId: txId,
         reference,
         entryType: 'DEBIT',
-        accountBucket: 'AVAILABLE',
+        accountBucket: 'PENDING',
         amount: totalDebit,
         currency,
         balanceBefore: beforeAvail,
         balanceAfter: afterAvail,
-        description: `Retrait fonds générés Admin via ${params.method} vers ${params.recipientAccount}`.slice(
+        description: `Réservation retrait revenus Admin via ${params.method} vers ${params.recipientAccount}`.slice(
           0,
           240,
         ),
@@ -1957,20 +2190,93 @@ export async function executeAdminWithdrawal(params: {
 
       transaction.update(treasuryRef, {
         availableBalance: afterAvail,
-        totalWithdrawn: Math.round((Number(wallet.totalWithdrawn || 0) + totalDebit) * 100) / 100,
+        pendingBalance: nextPending,
         updatedAt: now,
       });
 
-      transaction.set(doc(db, 'transactions', txId), createdTx);
-      transaction.set(doc(db, 'ledger_entries', debitEntry.id), debitEntry);
+      transaction.set(txRef, createdTx);
+      transaction.set(doc(db, 'ledger_entries', reserveEntry.id), reserveEntry);
+
+      const auditId = generateId('aud');
+      transaction.set(doc(db, 'audit_logs', auditId), {
+        id: auditId,
+        actorId: params.adminProfile.uid,
+        actorEmail: params.adminProfile.email,
+        actorRole: 'SUPER_ADMIN',
+        action: 'ADMIN_TREASURY_WITHDRAWAL_INITIATED',
+        targetType: 'WALLET',
+        targetId: params.treasuryUid,
+        oldValue: `${beforeAvail} ${currency}`,
+        newValue: `${afterAvail} ${currency} (en attente: ${totalDebit} ${currency})`,
+        reason: `Retrait revenus admin initié (${params.method} · ${params.recipientAccount} · ${reference})`.slice(0, 300),
+        createdAt: now,
+      });
+    });
+
+    return createdTx;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `wallets/${params.treasuryUid}`);
+  }
+}
+
+export async function finalizeAdminWithdrawalSuccess(params: {
+  adminProfile: UserProfile;
+  txId: string;
+  providerReference?: string;
+}): Promise<TransactionRecord> {
+  const now = new Date().toISOString();
+
+  try {
+    let settledTx!: TransactionRecord;
+
+    await runTransaction(db, async (transaction) => {
+      const txRef = doc(db, 'transactions', params.txId);
+      const txSnap = await transaction.get(txRef);
+      if (!txSnap.exists()) {
+        throw new Error('Transaction de retrait administrateur introuvable.');
+      }
+      const currentTx = txSnap.data() as TransactionRecord;
+      if (currentTx.status !== 'PENDING') {
+        settledTx = currentTx;
+        return;
+      }
+
+      const treasuryRef = doc(db, 'wallets', currentTx.userId);
+      const treasurySnap = await transaction.get(treasuryRef);
+      if (!treasurySnap.exists()) {
+        throw new Error('Portefeuille administrateur introuvable.');
+      }
+
+      const wallet = treasurySnap.data() as Wallet;
+      const nextPending = Math.max(
+        0,
+        Math.round((Number(wallet.pendingBalance || 0) - currentTx.amount) * 100) / 100,
+      );
+      const nextWithdrawn =
+        Math.round((Number(wallet.totalWithdrawn || 0) + currentTx.netAmount) * 100) / 100;
+
+      transaction.update(treasuryRef, {
+        pendingBalance: nextPending,
+        totalWithdrawn: nextWithdrawn,
+        updatedAt: now,
+      });
+
+      const txUpdate: Record<string, unknown> = {
+        status: 'COMPLETED',
+        updatedAt: now,
+      };
+      if (params.providerReference) {
+        txUpdate.providerReference = params.providerReference.slice(0, 128);
+      }
+      transaction.update(txRef, txUpdate);
 
       const notifId = generateId('ntf');
       transaction.set(doc(db, 'notifications', notifId), {
         id: notifId,
-        userId: params.treasuryUid,
+        userId: currentTx.userId,
         category: 'TRANSACTION',
-        title: 'Retrait administrateur effectué',
-        message: `Retrait de ${totalDebit} ${currency} vers ${params.recipientAccount} confirmé (${reference}).`.slice(
+        title: 'Retrait revenus administrateur réussi',
+        message: `Votre retrait administrateur de ${currentTx.amount} ${currentTx.currency} vers ${currentTx.recipientName} a été confirmé (${currentTx.reference}).`.slice(
           0,
           400,
         ),
@@ -1984,20 +2290,159 @@ export async function executeAdminWithdrawal(params: {
         actorId: params.adminProfile.uid,
         actorEmail: params.adminProfile.email,
         actorRole: 'SUPER_ADMIN',
-        action: 'ADMIN_TREASURY_WITHDRAWAL',
+        action: 'ADMIN_TREASURY_WITHDRAWAL_COMPLETED',
         targetType: 'WALLET',
-        targetId: params.treasuryUid,
-        oldValue: `${beforeAvail} ${currency}`,
-        newValue: `${afterAvail} ${currency}`,
-        reason: `Retrait fonds générés admin (${params.method} · ${params.recipientAccount})`.slice(0, 300),
+        targetId: currentTx.userId,
+        oldValue: 'PENDING',
+        newValue: `COMPLETED (${currentTx.amount} ${currentTx.currency})`,
+        reason: `Retrait revenus admin confirmé (${currentTx.reference})`.slice(0, 300),
         createdAt: now,
       });
+
+      settledTx = {
+        ...currentTx,
+        status: 'COMPLETED',
+        ...(params.providerReference ? { providerReference: params.providerReference.slice(0, 128) } : {}),
+        updatedAt: now,
+      };
     });
 
-    return createdTx;
+    return settledTx;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `wallets/${params.treasuryUid}`);
+    handleFirestoreError(error, OperationType.WRITE, `transactions/${params.txId}`);
   }
+}
+
+export async function releaseFailedAdminWithdrawal(params: {
+  adminProfile: UserProfile;
+  txId: string;
+  failureReason?: string;
+  providerReference?: string;
+}): Promise<TransactionRecord> {
+  const now = new Date().toISOString();
+
+  try {
+    let failedTx!: TransactionRecord;
+
+    await runTransaction(db, async (transaction) => {
+      const txRef = doc(db, 'transactions', params.txId);
+      const txSnap = await transaction.get(txRef);
+      if (!txSnap.exists()) {
+        throw new Error('Transaction de retrait administrateur introuvable.');
+      }
+      const currentTx = txSnap.data() as TransactionRecord;
+      if (currentTx.status !== 'PENDING') {
+        failedTx = currentTx;
+        return;
+      }
+
+      const treasuryRef = doc(db, 'wallets', currentTx.userId);
+      const treasurySnap = await transaction.get(treasuryRef);
+      if (!treasurySnap.exists()) {
+        throw new Error('Portefeuille administrateur introuvable.');
+      }
+
+      const wallet = treasurySnap.data() as Wallet;
+      const beforeAvail = Number(wallet.availableBalance || 0);
+      const afterAvail = Math.round((beforeAvail + currentTx.amount) * 100) / 100;
+      const nextPending = Math.max(
+        0,
+        Math.round((Number(wallet.pendingBalance || 0) - currentTx.amount) * 100) / 100,
+      );
+
+      transaction.update(treasuryRef, {
+        availableBalance: afterAvail,
+        pendingBalance: nextPending,
+        updatedAt: now,
+      });
+
+      const txUpdate: Record<string, unknown> = {
+        status: 'FAILED',
+        updatedAt: now,
+      };
+      if (params.providerReference) {
+        txUpdate.providerReference = params.providerReference.slice(0, 128);
+      }
+      transaction.update(txRef, txUpdate);
+
+      const releaseEntry: LedgerEntry = {
+        id: generateId('ldg'),
+        userId: currentTx.userId,
+        transactionId: currentTx.id,
+        reference: currentTx.reference,
+        entryType: 'CREDIT',
+        accountBucket: 'AVAILABLE',
+        amount: currentTx.amount,
+        currency: currentTx.currency,
+        balanceBefore: beforeAvail,
+        balanceAfter: afterAvail,
+        description: `Libération fonds après échec retrait Admin ${currentTx.reference}${
+          params.failureReason ? ` (${params.failureReason})` : ''
+        }`.slice(0, 240),
+        createdAt: now,
+      };
+      transaction.set(doc(db, 'ledger_entries', releaseEntry.id), releaseEntry);
+
+      const notifId = generateId('ntf');
+      transaction.set(doc(db, 'notifications', notifId), {
+        id: notifId,
+        userId: currentTx.userId,
+        category: 'TRANSACTION',
+        title: 'Retrait administrateur échoué — solde libéré',
+        message: `Le retrait administrateur ${currentTx.reference} n’a pas abouti${
+          params.failureReason ? ` (${params.failureReason})` : ''
+        }. ${currentTx.amount} ${currentTx.currency} ont été remis sur votre solde disponible.`.slice(0, 400),
+        read: false,
+        createdAt: now,
+      });
+
+      const auditId = generateId('aud');
+      transaction.set(doc(db, 'audit_logs', auditId), {
+        id: auditId,
+        actorId: params.adminProfile.uid,
+        actorEmail: params.adminProfile.email,
+        actorRole: 'SUPER_ADMIN',
+        action: 'ADMIN_TREASURY_WITHDRAWAL_FAILED',
+        targetType: 'WALLET',
+        targetId: currentTx.userId,
+        oldValue: 'PENDING',
+        newValue: `FAILED (remboursé ${currentTx.amount} ${currentTx.currency})`,
+        reason: (params.failureReason || 'Retrait refusé par l’agrégateur').slice(0, 300),
+        createdAt: now,
+      });
+
+      failedTx = {
+        ...currentTx,
+        status: 'FAILED',
+        ...(params.providerReference ? { providerReference: params.providerReference.slice(0, 128) } : {}),
+        updatedAt: now,
+      };
+    });
+
+    return failedTx;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `transactions/${params.txId}`);
+  }
+}
+
+export async function executeAdminWithdrawal(params: {
+  adminProfile: UserProfile;
+  treasuryUid: string;
+  amount: number;
+  currency: string;
+  recipientName: string;
+  recipientAccount: string;
+  method: string;
+  providerReference?: string;
+  idempotencyKey: string;
+  systemSettings?: SystemSettings | null;
+}): Promise<TransactionRecord> {
+  const reserved = await reserveAdminWithdrawal(params);
+  return finalizeAdminWithdrawalSuccess({
+    adminProfile: params.adminProfile,
+    txId: reserved.id,
+    providerReference: params.providerReference,
+  });
 }
 
 

@@ -20,7 +20,11 @@ import {
 import { renderEmailTemplate, renderWelcomeEmail, type EmailTemplateKey } from '../services/email/EmailTemplateService.ts';
 import { emailDispatchService } from '../services/email/EmailDispatchService.ts';
 import { otpService, type OtpPurpose } from '../services/otp/OtpService.ts';
-import { paymentService, type DepositSessionRecord } from '../services/payments/PaymentService.ts';
+import {
+  paymentService,
+  type DepositSessionRecord,
+  type PayoutSessionRecord,
+} from '../services/payments/PaymentService.ts';
 import { BridgePayProvider, verifyBridgePayWebhookPayload } from '../services/payments/BridgePayProvider.ts';
 import { ProviderGatewayError, sanitizeBridgeErrorMessage } from '../services/payments/PaymentProviderInterface.ts';
 import { detectOutboundIp } from '../services/payments/proxyFetch.ts';
@@ -28,6 +32,15 @@ import { providerManager } from '../services/payments/ProviderManager.ts';
 import { evaluateTransactionRisk } from '../services/risk/RiskScoringService.ts';
 import { telegramBotService, type TelegramEventType } from '../services/telegram/TelegramBotService.ts';
 import { telegramDirectoryStore } from '../services/telegram/TelegramDirectoryStore.ts';
+import {
+  calculateDepositBreakdown,
+  calculateWithdrawalBreakdown,
+  validateMinimumFcfaAmount,
+} from '../../src/lib/fees.ts';
+import { getCountryByCode } from '../../src/lib/fx.ts';
+import { exchangeRateService } from '../services/fx/ExchangeRateService.ts';
+import { authDirectoryService } from '../services/auth/AuthDirectoryService.ts';
+import type { CorridorConfig, SystemSettings, UserProfile } from '../../src/types/brige.ts';
 
 export interface RawBodyRequest extends Request {
   rawBody?: string;
@@ -247,6 +260,163 @@ apiRouter.get('/providers/status', (req: Request, res: Response) => {
   });
 });
 
+apiRouter.get('/fx/rates', rateLimit(60_000, 60, 'fx_rates'), async (_req: Request, res: Response) => {
+  try {
+    const snapshot = await exchangeRateService.ensureFreshRates(false);
+    res.json({
+      base: snapshot.base,
+      rates: snapshot.rates,
+      source: snapshot.source,
+      isLive: snapshot.isLive,
+      stale: snapshot.stale,
+      lastUpdatedAt: snapshot.lastUpdatedAt,
+      nextRefreshAt: snapshot.nextRefreshAt,
+      supportedCurrencies: snapshot.supportedCurrencies,
+    });
+  } catch (err) {
+    res.status(503).json({
+      error: err instanceof Error ? err.message : 'Service de taux de change temporairement indisponible.',
+    });
+  }
+});
+
+apiRouter.post('/fx/quote', rateLimit(60_000, 60, 'fx_quote'), async (req: Request, res: Response) => {
+  try {
+    const {
+      amount,
+      fromCountry,
+      toCountry,
+      fromCurrency,
+      toCurrency,
+      feePercent,
+      fixedFee,
+      corridorId,
+    } = req.body || {};
+
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount < 0 || numAmount > 1_000_000_000) {
+      res.status(400).json({ error: 'Montant invalide pour le calcul de conversion.' });
+      return;
+    }
+
+    const srcCountry = getCountryByCode(typeof fromCountry === 'string' ? fromCountry : 'CM');
+    const dstCountry = getCountryByCode(typeof toCountry === 'string' ? toCountry : srcCountry.code);
+    const resolvedFromCurr =
+      typeof fromCurrency === 'string' && /^[A-Z]{3}$/.test(fromCurrency.trim().toUpperCase())
+        ? fromCurrency.trim().toUpperCase()
+        : srcCountry.currencyCode;
+    const resolvedToCurr =
+      typeof toCurrency === 'string' && /^[A-Z]{3}$/.test(toCurrency.trim().toUpperCase())
+        ? toCurrency.trim().toUpperCase()
+        : dstCountry.currencyCode;
+
+    let corridor: CorridorConfig | null = null;
+    if (isAdminDbConfigured()) {
+      try {
+        const lookupId =
+          typeof corridorId === 'string' && corridorId.trim()
+            ? corridorId.trim()
+            : `${srcCountry.code}_${dstCountry.code}`;
+        const snap = await adminDb.collection('corridors').doc(lookupId).get();
+        if (snap.exists) {
+          corridor = snap.data() as CorridorConfig;
+        }
+      } catch {
+        // Non-blocking fallback to live FX rates
+      }
+    }
+
+    const quote = await exchangeRateService.quoteTransfer({
+      amount: numAmount,
+      fromCountry: srcCountry.code,
+      toCountry: dstCountry.code,
+      fromCurrency: resolvedFromCurr,
+      toCurrency: resolvedToCurr,
+      feePercent: typeof feePercent === 'number' && Number.isFinite(feePercent) ? feePercent : 0,
+      fixedFee: typeof fixedFee === 'number' && Number.isFinite(fixedFee) ? fixedFee : 0,
+      corridor,
+    });
+
+    res.json(quote);
+  } catch (err) {
+    res.status(400).json({
+      error: err instanceof Error ? err.message : 'Impossible de calculer la conversion pour cette paire.',
+    });
+  }
+});
+
+apiRouter.get('/admin/fx-status', requireAuth, requireAdmin, async (_req: AuthRequest, res: Response) => {
+  try {
+    const snapshot = await exchangeRateService.ensureFreshRates(false);
+    res.json(snapshot);
+  } catch (err) {
+    res.status(503).json({
+      error: err instanceof Error ? err.message : 'Impossible de lire le statut FX.',
+    });
+  }
+});
+
+apiRouter.post('/admin/fx/refresh', requireAuth, requireAdmin, rateLimit(60_000, 10, 'admin_fx_refresh'), async (_req: AuthRequest, res: Response) => {
+  try {
+    const snapshot = await exchangeRateService.ensureFreshRates(true);
+    res.json(snapshot);
+  } catch (err) {
+    res.status(503).json({
+      error: err instanceof Error ? err.message : 'Échec de l’actualisation des taux FX.',
+    });
+  }
+});
+
+apiRouter.post('/auth/check-availability', rateLimit(60_000, 20, 'auth_check_avail'), async (req: Request, res: Response) => {
+  try {
+    const { email, phone, country } = req.body || {};
+    const result = await authDirectoryService.checkAvailability({
+      email: typeof email === 'string' ? email : '',
+      phone: typeof phone === 'string' ? phone : '',
+      country: typeof country === 'string' ? country : 'CM',
+    });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({
+      valid: false,
+      error: err instanceof Error ? err.message : 'Impossible de vérifier la disponibilité du compte.',
+    });
+  }
+});
+
+apiRouter.post('/auth/resolve-identifier', rateLimit(60_000, 25, 'auth_resolve_id'), async (req: Request, res: Response) => {
+  try {
+    const { identifier, countryHint } = req.body || {};
+    if (typeof identifier !== 'string' || identifier.trim().length < 3) {
+      res.status(400).json({ error: 'Veuillez saisir votre adresse e-mail ou numéro de téléphone.' });
+      return;
+    }
+    const resolved = await authDirectoryService.resolveIdentifier(
+      identifier,
+      typeof countryHint === 'string' ? countryHint : 'CM',
+    );
+    res.json(resolved);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Impossible de vérifier l’identifiant de connexion.',
+    });
+  }
+});
+
+apiRouter.post('/auth/sync-directory', requireAuth, rateLimit(60_000, 20, 'auth_sync_dir'), async (req: AuthRequest, res: Response) => {
+  const { phone, country } = req.body || {};
+  if (req.user?.uid && req.user?.email) {
+    authDirectoryService.rememberUser({
+      uid: req.user.uid,
+      email: req.user.email,
+      phone: typeof phone === 'string' ? phone : undefined,
+      country: typeof country === 'string' ? country : 'CM',
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  res.json({ ok: true });
+});
+
 apiRouter.post('/otp/send', rateLimit(60_000, 10), (req: Request, res: Response) => {
   const { target, channel, purpose } = req.body || {};
   if (typeof target !== 'string' || target.trim().length < 3) {
@@ -323,11 +493,12 @@ apiRouter.post('/risk/evaluate', requireAuth, (req: AuthRequest, res: Response) 
 
 apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (req: AuthRequest, res: Response) => {
   try {
-    const { provider, reference, idempotencyKey, amount, currency, method, description, customerPhone } = req.body || {};
+    const { reference, idempotencyKey, amount, currency, method, description, customerPhone } = req.body || {};
     const numAmount = Number(amount);
     const cleanRef = typeof reference === 'string' ? reference.trim() : '';
     const cleanIdem = typeof idempotencyKey === 'string' ? idempotencyKey.trim() : '';
     const cleanCurrency = typeof currency === 'string' && /^[A-Z]{3,8}$/.test(currency.trim()) ? currency.trim() : 'XAF';
+    const cleanMethod = String(method || 'MTN_MOMO').slice(0, 64);
     if (
       cleanRef.length < 3 ||
       cleanRef.length > 64 ||
@@ -341,6 +512,31 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
       return;
     }
 
+    let settingsData: SystemSettings | null = null;
+    let userData: UserProfile | null = null;
+    if (isAdminDbConfigured() && req.user?.uid) {
+      try {
+        const [settingsSnap, userSnap] = await Promise.all([
+          adminDb.collection('system_settings').doc('global').get(),
+          adminDb.collection('users').doc(req.user.uid).get(),
+        ]);
+        if (settingsSnap.exists) settingsData = settingsSnap.data() as SystemSettings;
+        if (userSnap.exists) userData = userSnap.data() as UserProfile;
+      } catch {
+        // Non-blocking: continue with default policy checks
+      }
+    }
+
+    const minCheck = validateMinimumFcfaAmount(numAmount, cleanCurrency, 'DEPOSIT', settingsData);
+    if (!minCheck.valid) {
+      res.status(400).json({ error: minCheck.error || 'Le montant minimum de dépôt est de 500 FCFA.' });
+      return;
+    }
+
+    const depositCalc = calculateDepositBreakdown(numAmount, cleanMethod, userData, settingsData, 0);
+    const safeIdem = cleanIdem.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    const firestoreTxId = `tx_dep_${safeIdem}`;
+
     const result = await paymentService.initiate(
       'bridgepay',
       {
@@ -348,13 +544,21 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
         idempotencyKey: cleanIdem,
         amount: Math.round(numAmount * 100) / 100,
         currency: cleanCurrency,
-        method: String(method || 'MTN_MOMO').slice(0, 64),
+        method: cleanMethod,
         customerEmail: req.user?.email || '',
         customerPhone: typeof customerPhone === 'string' ? customerPhone.trim().slice(0, 32) : undefined,
         customerName: req.user?.name || req.user?.email || 'Client BRIDGE',
         description: String(description || 'Dépôt BRIDGE').slice(0, 200),
       },
       req.user?.uid,
+      {
+        firestoreTxId,
+        bridgeFee: depositCalc.bridgeFee,
+        providerFee: depositCalc.providerFee,
+        commissionRate: depositCalc.feePercent,
+        commissionSource: depositCalc.source,
+        treasuryUid: settingsData?.adminTreasuryUid,
+      },
     );
 
     void telegramBotService
@@ -367,7 +571,7 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
         reference: result.providerReference || cleanRef,
         amount: Math.round(numAmount * 100) / 100,
         currency: cleanCurrency,
-        method: String(method || 'MTN_MOMO').slice(0, 64),
+        method: cleanMethod,
         status: result.status,
       })
       .catch(() => {});
@@ -375,6 +579,10 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
     res.json({
       ...result,
       provider: 'bridgepay',
+      bridgeFee: depositCalc.bridgeFee,
+      providerFee: depositCalc.providerFee,
+      netAfterFee: depositCalc.netAfterFee,
+      minDepositAmount: minCheck.minAmount,
       message: sanitizeBridgeErrorMessage(result.message, 'Paiement initié via BRIDGE PAY.'),
     });
   } catch (error) {
@@ -390,12 +598,29 @@ apiRouter.post('/payments/initiate', requireAuth, rateLimit(60_000, 20), async (
 
 apiRouter.post('/payments/payout', requireAuth, rateLimit(60_000, 15), async (req: AuthRequest, res: Response) => {
   try {
-    const { provider, reference, idempotencyKey, amount, currency, recipientAccount, recipientName, channel, country } = req.body || {};
+    const {
+      reference,
+      idempotencyKey,
+      amount,
+      requestedAmount,
+      currency,
+      recipientAccount,
+      recipientName,
+      channel,
+      country,
+      firestoreTxId,
+      isAdminPayout,
+    } = req.body || {};
     const numAmount = Number(amount);
+    const numRequested = requestedAmount !== undefined ? Number(requestedAmount) : numAmount;
     const cleanRef = typeof reference === 'string' ? reference.trim() : '';
     const cleanIdem = typeof idempotencyKey === 'string' ? idempotencyKey.trim() : '';
     const cleanAccount = typeof recipientAccount === 'string' ? recipientAccount.trim() : '';
     const cleanCurrency = typeof currency === 'string' && /^[A-Z]{3,8}$/.test(currency.trim()) ? currency.trim() : 'XAF';
+    const cleanTxId = typeof firestoreTxId === 'string' && /^[a-zA-Z0-9_-]{4,128}$/.test(firestoreTxId.trim())
+      ? firestoreTxId.trim()
+      : undefined;
+
     if (
       cleanRef.length < 3 ||
       cleanRef.length > 64 ||
@@ -405,9 +630,67 @@ apiRouter.post('/payments/payout', requireAuth, rateLimit(60_000, 15), async (re
       cleanAccount.length > 120 ||
       !Number.isFinite(numAmount) ||
       numAmount <= 0 ||
-      numAmount > 100_000_000
+      numAmount > 100_000_000 ||
+      !Number.isFinite(numRequested) ||
+      numRequested <= 0 ||
+      numRequested > 100_000_000
     ) {
       res.status(400).json({ error: 'Paramètres de retrait invalides.' });
+      return;
+    }
+
+    const email = (req.user?.email || '').toLowerCase();
+    let requesterIsAdmin = Boolean(req.user?.email_verified && email === 'entcheuaugustin@gmail.com');
+    let settingsData: SystemSettings | null = null;
+    let userData: UserProfile | null = null;
+    if (isAdminDbConfigured() && req.user?.uid) {
+      try {
+        const [settingsSnap, userSnap, adminSnap] = await Promise.all([
+          adminDb.collection('system_settings').doc('global').get(),
+          adminDb.collection('users').doc(req.user.uid).get(),
+          adminDb.collection('admins').doc(req.user.uid).get(),
+        ]);
+        if (settingsSnap.exists) settingsData = settingsSnap.data() as SystemSettings;
+        if (userSnap.exists) userData = userSnap.data() as UserProfile;
+        if (adminSnap.exists && (adminSnap.data() as { active?: boolean })?.active) {
+          requesterIsAdmin = true;
+        }
+      } catch {
+        // Continue with safe defaults
+      }
+    }
+
+    if (Boolean(isAdminPayout) && !requesterIsAdmin) {
+      res.status(403).json({ error: 'Privilèges administrateur requis pour un retrait de trésorerie.' });
+      return;
+    }
+
+    const minCheck = validateMinimumFcfaAmount(numRequested, cleanCurrency, 'WITHDRAWAL', settingsData);
+    if (!minCheck.valid) {
+      res.status(400).json({ error: minCheck.error || 'Le montant minimum de retrait est de 500 FCFA.' });
+      return;
+    }
+
+    // Enforce server-side commission integrity so a client cannot bypass the BRIDGE withdrawal commission
+    const adminPayoutFlag = Boolean(isAdminPayout && requesterIsAdmin);
+    let payoutNetAmount = Math.round(numAmount * 100) / 100;
+    let bridgeCommission = 0;
+    let commissionRate = 0;
+    let commissionSource = 'DISABLED';
+
+    if (!adminPayoutFlag) {
+      const breakdown = calculateWithdrawalBreakdown(numRequested, userData, settingsData);
+      bridgeCommission = breakdown.bridgeCommission;
+      commissionRate = breakdown.feePercent;
+      commissionSource = breakdown.source;
+      // Never send more than the authoritative net payout (after BRIDGE commission)
+      if (payoutNetAmount > breakdown.netPayout + 1) {
+        payoutNetAmount = breakdown.netPayout;
+      }
+    }
+
+    if (payoutNetAmount <= 0) {
+      res.status(400).json({ error: 'Montant net à verser invalide après commission.' });
       return;
     }
 
@@ -416,7 +699,7 @@ apiRouter.post('/payments/payout', requireAuth, rateLimit(60_000, 15), async (re
       {
         reference: cleanRef,
         idempotencyKey: cleanIdem,
-        amount: Math.round(numAmount * 100) / 100,
+        amount: payoutNetAmount,
         currency: cleanCurrency,
         recipientAccount: cleanAccount,
         recipientName: String(recipientName || 'Bénéficiaire').slice(0, 120),
@@ -424,17 +707,26 @@ apiRouter.post('/payments/payout', requireAuth, rateLimit(60_000, 15), async (re
         country: String(country || 'CM').slice(0, 8),
       },
       req.user?.uid,
+      {
+        firestoreTxId: cleanTxId,
+        grossAmount: Math.round(numRequested * 100) / 100,
+        bridgeCommission,
+        commissionRate,
+        commissionSource,
+        treasuryUid: settingsData?.adminTreasuryUid,
+        isAdminPayout: adminPayoutFlag,
+      },
     );
 
     void telegramBotService
       .notify({
         type: 'WITHDRAWAL_REQUESTED',
-        title: 'Retrait demandé',
+        title: adminPayoutFlag ? 'Retrait revenus Admin demandé' : 'Retrait demandé',
         userId: req.user?.uid,
         userEmail: req.user?.email,
         userName: req.user?.name,
         reference: result.providerReference || cleanRef,
-        amount: Math.round(numAmount * 100) / 100,
+        amount: payoutNetAmount,
         currency: cleanCurrency,
         method: String(channel || 'MTN_MOMO').slice(0, 64),
         country: String(country || 'CM').slice(0, 8),
@@ -445,6 +737,10 @@ apiRouter.post('/payments/payout', requireAuth, rateLimit(60_000, 15), async (re
     res.json({
       ...result,
       provider: 'bridgepay',
+      grossAmount: Math.round(numRequested * 100) / 100,
+      bridgeCommission,
+      commissionRate,
+      netPayout: payoutNetAmount,
       message: sanitizeBridgeErrorMessage(result.message, 'Retrait initié via BRIDGE PAY.'),
     });
   } catch (error) {
@@ -465,14 +761,39 @@ apiRouter.post('/payments/payout/verify', requireAuth, async (req: AuthRequest, 
       res.status(400).json({ error: 'Référence de retrait requise.' });
       return;
     }
+    const cleanRef = providerReference.trim();
     const result = await paymentService.verifyPayout(
       'bridgepay',
-      providerReference.trim(),
+      cleanRef,
       {
         requesterUid: req.user?.uid,
         claimSettlement: Boolean(claimSettlement),
       },
     );
+
+    let settledByServer = false;
+    if ((result.status === 'COMPLETED' || result.status === 'FAILED') && isAdminDbConfigured()) {
+      const payoutSess = paymentService.getPayoutSession(cleanRef);
+      if (payoutSess && !payoutSess.settled && payoutSess.firestoreTxId) {
+        try {
+          const settled = await settlePayoutInFirestore(
+            payoutSess.providerReference,
+            result.status,
+            payoutSess,
+            result.failureReason,
+          );
+          if (settled.settledNow || settled.alreadySettled) {
+            settledByServer = true;
+          }
+        } catch (settleErr) {
+          console.warn(
+            'Server payout auto-settlement fallback to client:',
+            settleErr instanceof Error ? settleErr.message : 'failed',
+          );
+        }
+      }
+    }
+
     if (result.status === 'COMPLETED' || result.status === 'FAILED') {
       void telegramBotService
         .notify({
@@ -492,6 +813,8 @@ apiRouter.post('/payments/payout/verify', requireAuth, async (req: AuthRequest, 
     }
     res.json({
       ...result,
+      alreadySettled: Boolean(result.alreadySettled || settledByServer),
+      settlementAuthorized: settledByServer ? false : Boolean(result.settlementAuthorized),
       provider: 'bridgepay',
       message: sanitizeBridgeErrorMessage(result.message, 'Vérification effectuée.'),
     });
@@ -1109,14 +1432,34 @@ apiRouter.post('/payments/verify', requireAuth, async (req: AuthRequest, res: Re
       res.status(400).json({ error: 'Référence de transaction requise.' });
       return;
     }
+    const cleanRef = String(providerReference).trim();
     const result = await paymentService.verify(
       'bridgepay',
-      String(providerReference),
+      cleanRef,
       {
         requesterUid: req.user?.uid,
         claimCredit: Boolean(claimCredit),
       },
     );
+
+    let creditedByServer = false;
+    if (result.status === 'COMPLETED' && result.verified && isAdminDbConfigured()) {
+      const depSession = paymentService.getSession(cleanRef);
+      if (depSession && !depSession.linkToken && depSession.userId && !depSession.credited) {
+        try {
+          const settled = await settleDirectDepositInFirestore(cleanRef, depSession);
+          if (settled.settledNow || settled.alreadyCredited) {
+            creditedByServer = true;
+          }
+        } catch (settleErr) {
+          console.warn(
+            'Server deposit auto-settlement fallback to client:',
+            settleErr instanceof Error ? settleErr.message : 'failed',
+          );
+        }
+      }
+    }
+
     if (result.status === 'COMPLETED' || result.status === 'FAILED') {
       void telegramBotService
         .notify({
@@ -1135,6 +1478,8 @@ apiRouter.post('/payments/verify', requireAuth, async (req: AuthRequest, res: Re
     }
     res.json({
       ...result,
+      alreadyCredited: Boolean(result.alreadyCredited || creditedByServer),
+      creditAuthorized: creditedByServer ? false : Boolean(result.creditAuthorized),
       provider: 'bridgepay',
       message: sanitizeBridgeErrorMessage(result.message, 'Vérification effectuée.'),
     });
@@ -1662,6 +2007,480 @@ apiRouter.post('/admin/telegram/register-webhook', requireAuth, requireAdmin, as
   res.status(result.ok ? 200 : 400).json({ ...result, webhookUrl });
 });
 
+async function settleDirectDepositInFirestore(
+  providerReference: string,
+  session: DepositSessionRecord,
+): Promise<{ settledNow: boolean; alreadyCredited: boolean; txId?: string }> {
+  if (!isAdminDbConfigured() || !session.userId || session.linkToken) {
+    return { settledNow: false, alreadyCredited: Boolean(session.credited) };
+  }
+  const uid = session.userId;
+  const safeIdem = (session.idempotencyKey || providerReference).replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  const txId = session.firestoreTxId || `tx_dep_${safeIdem}`;
+  const reference = (session.merchantReference || `DEP-${safeIdem.slice(0, 10).toUpperCase()}`).slice(0, 64);
+
+  let settledNow = false;
+  let alreadyCredited = false;
+
+  await adminDb.runTransaction(async (tx) => {
+    const txRef = adminDb.collection('transactions').doc(txId);
+    const existingTx = await tx.get(txRef);
+    if (existingTx.exists) {
+      alreadyCredited = true;
+      return;
+    }
+
+    const userRef = adminDb.collection('users').doc(uid);
+    const walletRef = adminDb.collection('wallets').doc(uid);
+    const settingsRef = adminDb.collection('system_settings').doc('global');
+    const [userSnap, walletSnap, settingsSnap] = await Promise.all([
+      tx.get(userRef),
+      tx.get(walletRef),
+      tx.get(settingsRef),
+    ]);
+    if (!walletSnap.exists) return;
+
+    const userData = userSnap.exists ? (userSnap.data() as UserProfile) : null;
+    const walletData = walletSnap.data() as Record<string, unknown>;
+    const settingsData = settingsSnap.exists ? (settingsSnap.data() as SystemSettings) : null;
+    const treasuryUid =
+      settingsData?.adminTreasuryUid && settingsData.adminTreasuryUid !== uid
+        ? settingsData.adminTreasuryUid
+        : undefined;
+    const treasuryRef = treasuryUid ? adminDb.collection('wallets').doc(treasuryUid) : null;
+    const treasurySnap = treasuryRef ? await tx.get(treasuryRef) : null;
+
+    // Fetch open debts outside or via query
+    const debtsQuerySnap = await adminDb
+      .collection('debts')
+      .where('userId', '==', uid)
+      .get();
+    const openDebts = debtsQuerySnap.docs
+      .map((d) => ({ ref: d.ref, data: d.data() as Record<string, unknown> }))
+      .filter((d) => ['PENDING', 'PARTIAL', 'OVERDUE'].includes(String(d.data.status || '')) && Number(d.data.remainingAmount || 0) > 0)
+      .sort((a, b) => String(a.data.createdAt || '').localeCompare(String(b.data.createdAt || '')));
+
+    const totalOpenDebt = openDebts.reduce((sum, d) => sum + Number(d.data.remainingAmount || 0), 0);
+    const breakdown = calculateDepositBreakdown(
+      session.expectedAmount,
+      session.method,
+      userData,
+      settingsData,
+      totalOpenDebt,
+    );
+
+    const now = new Date().toISOString();
+    const currency = session.expectedCurrency || String(walletData.primaryCurrency || 'XAF');
+    const userFullName = userData
+      ? `${userData.firstName || ''} ${userData.lastName || ''}`.trim() || 'Client BRIDGE'
+      : 'Client BRIDGE';
+
+    const beforeBalance = Number(walletData.availableBalance || 0);
+    const afterBalance = Math.round((beforeBalance + breakdown.netCreditedToWallet) * 100) / 100;
+
+    tx.update(walletRef, {
+      availableBalance: afterBalance,
+      totalDeposited: Math.round((Number(walletData.totalDeposited || 0) + breakdown.netCreditedToWallet) * 100) / 100,
+      totalFees: Math.round((Number(walletData.totalFees || 0) + breakdown.bridgeFee) * 100) / 100,
+      updatedAt: now,
+    });
+
+    let treasuryRunningBal = treasurySnap?.exists ? Number((treasurySnap.data() as Record<string, unknown>).availableBalance || 0) : 0;
+    let treasuryTotalReceived = treasurySnap?.exists ? Number((treasurySnap.data() as Record<string, unknown>).totalReceived || 0) : 0;
+    let treasuryTotalFees = treasurySnap?.exists ? Number((treasurySnap.data() as Record<string, unknown>).totalFees || 0) : 0;
+
+    // Credit BRIDGE deposit fee to admin revenue wallet if enabled
+    if (breakdown.bridgeFee > 0 && treasuryRef && treasurySnap?.exists && treasuryUid) {
+      const feeBefore = treasuryRunningBal;
+      treasuryRunningBal = Math.round((feeBefore + breakdown.bridgeFee) * 100) / 100;
+      treasuryTotalReceived = Math.round((treasuryTotalReceived + breakdown.bridgeFee) * 100) / 100;
+      treasuryTotalFees = Math.round((treasuryTotalFees + breakdown.bridgeFee) * 100) / 100;
+
+      const feeTxId = `tx_dep_fee_${txId}`.slice(0, 128);
+      tx.set(adminDb.collection('transactions').doc(feeTxId), {
+        id: feeTxId,
+        reference: `FEE-${reference.slice(0, 40)}`,
+        userId: treasuryUid,
+        type: 'DEPOSIT',
+        amount: breakdown.bridgeFee,
+        fee: 0,
+        netAmount: breakdown.bridgeFee,
+        currency,
+        senderName: userFullName.slice(0, 120),
+        recipientName: 'Revenus Commissions BRIDGE',
+        method: 'Commission BRIDGE Dépôt',
+        status: 'COMPLETED',
+        riskScore: 0,
+        idempotencyKey: `dep_fee_${txId}`.slice(0, 128),
+        relatedUserId: uid,
+        adminFeeRecipientId: treasuryUid,
+        commissionRate: breakdown.feePercent,
+        commissionSource: breakdown.source,
+        bridgeFeeType: 'DEPOSIT_FEE',
+        providerReference,
+        createdAt: now,
+        updatedAt: now,
+      });
+
+      const feeLedId = `led_dfee_${txId}`.slice(0, 128);
+      tx.set(adminDb.collection('ledger_entries').doc(feeLedId), {
+        id: feeLedId,
+        userId: treasuryUid,
+        transactionId: feeTxId,
+        reference: `FEE-${reference.slice(0, 40)}`,
+        entryType: 'CREDIT',
+        accountBucket: 'AVAILABLE',
+        amount: breakdown.bridgeFee,
+        currency,
+        balanceBefore: feeBefore,
+        balanceAfter: treasuryRunningBal,
+        description: `Frais BRIDGE dépôt (${session.method}) - ${userFullName}`.slice(0, 240),
+        createdAt: now,
+      });
+    }
+
+    // Deduct active debts in FIFO order
+    let debtToApply = breakdown.debtDeducted;
+    let totalDebtApplied = 0;
+    for (const d of openDebts) {
+      if (debtToApply <= 0) break;
+      const curRem = Number(d.data.remainingAmount || 0);
+      const cut = Math.min(curRem, debtToApply);
+      const nextPaid = Math.round((Number(d.data.paidAmount || 0) + cut) * 100) / 100;
+      const nextRem = Math.max(0, Math.round((curRem - cut) * 100) / 100);
+      tx.update(d.ref, {
+        paidAmount: nextPaid,
+        remainingAmount: nextRem,
+        status: nextRem <= 0 ? 'PAID' : 'PARTIAL',
+        updatedAt: now,
+      });
+      const dpId = `dp_${txId}_${String(d.data.id || '').slice(0, 16)}`.slice(0, 128);
+      tx.set(adminDb.collection('debt_payments').doc(dpId), {
+        id: dpId,
+        debtId: String(d.data.id || d.ref.id),
+        userId: uid,
+        amount: cut,
+        currency,
+        reference: `RCV-${reference.slice(0, 40)}`,
+        note: `Recouvrement automatique sur dépôt ${reference}`.slice(0, 240),
+        createdAt: now,
+      });
+      debtToApply = Math.max(0, Math.round((debtToApply - cut) * 100) / 100);
+      totalDebtApplied = Math.round((totalDebtApplied + cut) * 100) / 100;
+    }
+
+    if (totalDebtApplied > 0 && treasuryRef && treasurySnap?.exists && treasuryUid) {
+      const debtBefore = treasuryRunningBal;
+      treasuryRunningBal = Math.round((debtBefore + totalDebtApplied) * 100) / 100;
+      treasuryTotalReceived = Math.round((treasuryTotalReceived + totalDebtApplied) * 100) / 100;
+      const rcvTxId = `tx_rcv_${txId}`.slice(0, 128);
+      tx.set(adminDb.collection('transactions').doc(rcvTxId), {
+        id: rcvTxId,
+        reference: `RCV-${reference.slice(0, 40)}`,
+        userId: treasuryUid,
+        type: 'DEBT_REPAYMENT',
+        amount: totalDebtApplied,
+        fee: 0,
+        netAmount: totalDebtApplied,
+        currency,
+        senderName: userFullName.slice(0, 120),
+        recipientName: 'Trésorerie Admin BRIDGE',
+        method: 'Coupure dette auto',
+        status: 'COMPLETED',
+        riskScore: 0,
+        idempotencyKey: `rcv_${txId}`.slice(0, 128),
+        relatedUserId: uid,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    if (
+      (breakdown.bridgeFee > 0 || totalDebtApplied > 0) &&
+      treasuryRef &&
+      treasurySnap?.exists
+    ) {
+      tx.update(treasuryRef, {
+        availableBalance: treasuryRunningBal,
+        totalReceived: treasuryTotalReceived,
+        totalFees: treasuryTotalFees,
+        updatedAt: now,
+      });
+    }
+
+    tx.set(txRef, {
+      id: txId,
+      reference,
+      userId: uid,
+      type: 'DEPOSIT',
+      amount: breakdown.grossAmount,
+      fee: breakdown.bridgeFee,
+      netAmount: breakdown.netCreditedToWallet,
+      currency,
+      senderName: session.method.slice(0, 120),
+      recipientName: userFullName.slice(0, 120),
+      countryFrom: userData?.country || 'CM',
+      countryTo: userData?.country || 'CM',
+      method: session.method.slice(0, 64),
+      status: 'COMPLETED',
+      riskScore: 4,
+      idempotencyKey: (session.idempotencyKey || providerReference).slice(0, 128),
+      ...(totalDebtApplied > 0 ? { debtDeducted: totalDebtApplied } : {}),
+      providerFee: breakdown.providerFee,
+      ...(breakdown.bridgeFee > 0 && treasuryUid ? { adminFeeRecipientId: treasuryUid } : {}),
+      ...(breakdown.bridgeFee > 0 ? { commissionRate: breakdown.feePercent, commissionSource: breakdown.source, bridgeFeeType: 'DEPOSIT_FEE' } : {}),
+      providerReference,
+      createdAt: now,
+      updatedAt: now,
+    });
+
+    const ledId = `led_dep_${safeIdem}`.slice(0, 128);
+    tx.set(adminDb.collection('ledger_entries').doc(ledId), {
+      id: ledId,
+      userId: uid,
+      transactionId: txId,
+      reference,
+      entryType: 'CREDIT',
+      accountBucket: 'AVAILABLE',
+      amount: breakdown.netCreditedToWallet,
+      currency,
+      balanceBefore: beforeBalance,
+      balanceAfter: afterBalance,
+      description: `Dépôt automatique confirmé via ${session.method} (${reference})`.slice(0, 240),
+      createdAt: now,
+    });
+
+    const notifId = `ntf_dep_${safeIdem}`.slice(0, 128);
+    tx.set(adminDb.collection('notifications').doc(notifId), {
+      id: notifId,
+      userId: uid,
+      category: 'TRANSACTION',
+      title: 'Dépôt confirmé automatiquement',
+      message: `Votre dépôt de ${breakdown.grossAmount} ${currency} (${reference}) a été confirmé. Crédit net : ${breakdown.netCreditedToWallet} ${currency}.`.slice(0, 400),
+      read: false,
+      createdAt: now,
+    });
+
+    settledNow = true;
+  });
+
+  if (settledNow || alreadyCredited) {
+    try {
+      paymentService.confirmCredit(providerReference, uid, txId);
+    } catch {
+      // Ignore if session expired in memory
+    }
+  }
+
+  return { settledNow, alreadyCredited, txId };
+}
+
+async function settlePayoutInFirestore(
+  providerReference: string,
+  outcome: 'COMPLETED' | 'FAILED',
+  session: PayoutSessionRecord,
+  failureReason?: string,
+): Promise<{ settledNow: boolean; alreadySettled: boolean; txId?: string }> {
+  if (!isAdminDbConfigured() || !session.userId) {
+    return { settledNow: false, alreadySettled: Boolean(session.settled) };
+  }
+  const uid = session.userId;
+  let txId = session.firestoreTxId;
+  if (!txId && session.idempotencyKey) {
+    const safeIdem = session.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+    const candidateId = session.isAdminPayout ? `tx_admw_${safeIdem}` : `tx_wdr_${safeIdem}`;
+    const snap = await adminDb.collection('transactions').doc(candidateId).get();
+    if (snap.exists) txId = candidateId;
+  }
+  if (!txId) {
+    return { settledNow: false, alreadySettled: Boolean(session.settled) };
+  }
+
+  let settledNow = false;
+  let alreadySettled = false;
+
+  await adminDb.runTransaction(async (tx) => {
+    const txRef = adminDb.collection('transactions').doc(txId!);
+    const walletRef = adminDb.collection('wallets').doc(uid);
+    const [txSnap, walletSnap] = await Promise.all([tx.get(txRef), tx.get(walletRef)]);
+    if (!txSnap.exists || !walletSnap.exists) return;
+
+    const currentTx = txSnap.data() as Record<string, unknown>;
+    const currentStatus = String(currentTx.status || '');
+    if (currentStatus !== 'PENDING') {
+      alreadySettled = true;
+      return;
+    }
+
+    const walletData = walletSnap.data() as Record<string, unknown>;
+    const now = new Date().toISOString();
+    const txAmount = Number(currentTx.amount || 0);
+    const txFee = Number(currentTx.fee || 0);
+    const txNet = Number(currentTx.netAmount || 0);
+    const currency = String(currentTx.currency || session.expectedCurrency || 'XAF');
+    const reference = String(currentTx.reference || session.merchantReference);
+    const pendingBefore = Number(walletData.pendingBalance || 0);
+    const pendingAfter = Math.max(0, Math.round((pendingBefore - txAmount) * 100) / 100);
+
+    if (outcome === 'COMPLETED') {
+      const treasuryUid =
+        typeof currentTx.adminFeeRecipientId === 'string' && currentTx.adminFeeRecipientId !== uid
+          ? currentTx.adminFeeRecipientId
+          : session.treasuryUid && session.treasuryUid !== uid
+            ? session.treasuryUid
+            : undefined;
+      const treasuryRef = txFee > 0 && treasuryUid ? adminDb.collection('wallets').doc(treasuryUid) : null;
+      const treasurySnap = treasuryRef ? await tx.get(treasuryRef) : null;
+
+      tx.update(walletRef, {
+        pendingBalance: pendingAfter,
+        totalWithdrawn: Math.round((Number(walletData.totalWithdrawn || 0) + txNet) * 100) / 100,
+        totalFees: Math.round((Number(walletData.totalFees || 0) + txFee) * 100) / 100,
+        updatedAt: now,
+      });
+
+      tx.update(txRef, {
+        status: 'COMPLETED',
+        providerReference,
+        updatedAt: now,
+      });
+
+      const ledId = `led_wdr_ok_${txId}`.slice(0, 128);
+      tx.set(adminDb.collection('ledger_entries').doc(ledId), {
+        id: ledId,
+        userId: uid,
+        transactionId: txId,
+        reference,
+        entryType: 'DEBIT',
+        accountBucket: 'PENDING',
+        amount: txAmount,
+        currency,
+        balanceBefore: pendingBefore,
+        balanceAfter: pendingAfter,
+        description: `Retrait confirmé vers ${String(currentTx.recipientName || '')} (${reference})`.slice(0, 240),
+        createdAt: now,
+      });
+
+      // Automatically credit BRIDGE withdrawal commission to Admin revenue wallet
+      if (txFee > 0 && treasuryRef && treasurySnap?.exists && treasuryUid) {
+        const feeTxId = `tx_fee_${txId}`.slice(0, 128);
+        const existingFee = await tx.get(adminDb.collection('transactions').doc(feeTxId));
+        if (!existingFee.exists) {
+          const tData = treasurySnap.data() as Record<string, unknown>;
+          const tBefore = Number(tData.availableBalance || 0);
+          const tAfter = Math.round((tBefore + txFee) * 100) / 100;
+          tx.update(treasuryRef, {
+            availableBalance: tAfter,
+            totalReceived: Math.round((Number(tData.totalReceived || 0) + txFee) * 100) / 100,
+            totalFees: Math.round((Number(tData.totalFees || 0) + txFee) * 100) / 100,
+            updatedAt: now,
+          });
+          tx.set(adminDb.collection('transactions').doc(feeTxId), {
+            id: feeTxId,
+            reference: `COM-${reference.slice(0, 40)}`,
+            userId: treasuryUid,
+            type: 'DEPOSIT',
+            amount: txFee,
+            fee: 0,
+            netAmount: txFee,
+            currency,
+            senderName: String(currentTx.senderName || 'Client BRIDGE').slice(0, 120),
+            recipientName: 'Revenus Commissions BRIDGE',
+            method: 'Commission BRIDGE Retrait',
+            status: 'COMPLETED',
+            riskScore: 0,
+            idempotencyKey: `wdr_com_${txId}`.slice(0, 128),
+            relatedUserId: uid,
+            adminFeeRecipientId: treasuryUid,
+            ...(typeof currentTx.commissionRate === 'number' ? { commissionRate: currentTx.commissionRate } : {}),
+            ...(typeof currentTx.commissionSource === 'string' ? { commissionSource: currentTx.commissionSource } : {}),
+            bridgeFeeType: 'WITHDRAWAL_COMMISSION',
+            providerReference,
+            createdAt: now,
+            updatedAt: now,
+          });
+          const feeLedId = `led_fee_${txId}`.slice(0, 128);
+          tx.set(adminDb.collection('ledger_entries').doc(feeLedId), {
+            id: feeLedId,
+            userId: treasuryUid,
+            transactionId: feeTxId,
+            reference: `COM-${reference.slice(0, 40)}`,
+            entryType: 'CREDIT',
+            accountBucket: 'AVAILABLE',
+            amount: txFee,
+            currency,
+            balanceBefore: tBefore,
+            balanceAfter: tAfter,
+            description: `Commission BRIDGE retrait (${reference})`.slice(0, 240),
+            createdAt: now,
+          });
+        }
+      }
+
+      const notifId = `ntf_wdr_ok_${txId}`.slice(0, 128);
+      tx.set(adminDb.collection('notifications').doc(notifId), {
+        id: notifId,
+        userId: uid,
+        category: 'TRANSACTION',
+        title: 'Retrait confirmé et transféré',
+        message: `Votre retrait de ${txNet} ${currency} (${reference}) a été transféré avec succès.`.slice(0, 400),
+        read: false,
+        createdAt: now,
+      });
+    } else {
+      const availBefore = Number(walletData.availableBalance || 0);
+      const availAfter = Math.round((availBefore + txAmount) * 100) / 100;
+      tx.update(walletRef, {
+        availableBalance: availAfter,
+        pendingBalance: pendingAfter,
+        updatedAt: now,
+      });
+      tx.update(txRef, {
+        status: 'FAILED',
+        providerReference,
+        updatedAt: now,
+      });
+      const ledId = `led_wdr_fail_${txId}`.slice(0, 128);
+      tx.set(adminDb.collection('ledger_entries').doc(ledId), {
+        id: ledId,
+        userId: uid,
+        transactionId: txId,
+        reference,
+        entryType: 'CREDIT',
+        accountBucket: 'AVAILABLE',
+        amount: txAmount,
+        currency,
+        balanceBefore: availBefore,
+        balanceAfter: availAfter,
+        description: `Libération automatique suite échec retrait (${reference}) : ${failureReason || 'Transfert refusé'}`.slice(0, 240),
+        createdAt: now,
+      });
+      const notifId = `ntf_wdr_fail_${txId}`.slice(0, 128);
+      tx.set(adminDb.collection('notifications').doc(notifId), {
+        id: notifId,
+        userId: uid,
+        category: 'TRANSACTION',
+        title: 'Retrait non abouti — Fonds recrédités',
+        message: `Le retrait ${reference} n'a pas abouti. ${txAmount} ${currency} ont été recrédités sur votre solde disponible.`.slice(0, 400),
+        read: false,
+        createdAt: now,
+      });
+    }
+
+    settledNow = true;
+  });
+
+  if (settledNow || alreadySettled) {
+    try {
+      paymentService.confirmPayoutSettlement(providerReference, outcome, uid, txId);
+    } catch {
+      // Ignore if session expired in memory
+    }
+  }
+
+  return { settledNow, alreadySettled, txId };
+}
+
 async function processIncomingWebhook(providerDefault: string, req: RawBodyRequest, res: Response) {
   const rawBody =
     typeof req.rawBody === 'string' && req.rawBody.length > 0
@@ -1704,12 +2523,27 @@ async function processIncomingWebhook(providerDefault: string, req: RawBodyReque
   }
 
   if (result.verifiedTransaction && (result.verifiedTransaction.status === 'COMPLETED' || result.verifiedTransaction.status === 'FAILED')) {
-    const isPayout = webhookType === 'payout' || webhookType === 'transfer';
+    const isPayout = Boolean(result.payoutSession) || webhookType === 'payout' || webhookType === 'transfer';
     const vt = result.verifiedTransaction;
     const isOk = vt.status === 'COMPLETED';
     let paymentLinkSettledViaWebhook = false;
 
-    if (!isPayout && isOk && vt.verified) {
+    if (isPayout && result.payoutSession && isAdminDbConfigured()) {
+      try {
+        await settlePayoutInFirestore(
+          result.payoutSession.providerReference,
+          isOk ? 'COMPLETED' : 'FAILED',
+          result.payoutSession,
+          vt.failureReason,
+        );
+      } catch (settleErr) {
+        paymentService.markWebhookUnsettled(vt.providerReference);
+        console.error(
+          'Webhook payout settlement failed (will retry):',
+          settleErr instanceof Error ? settleErr.message : 'settlement_error',
+        );
+      }
+    } else if (!isPayout && isOk && vt.verified) {
       const linkSession =
         (result.depositSession?.linkToken ? result.depositSession : undefined) ||
         (await loadOrHydratePaymentLinkSession(vt.providerReference));
@@ -1742,6 +2576,16 @@ async function processIncomingWebhook(providerDefault: string, req: RawBodyReque
           paymentService.markWebhookUnsettled(vt.providerReference);
           console.error(
             'Webhook payment link settlement failed (will retry):',
+            settleErr instanceof Error ? settleErr.message : 'settlement_error',
+          );
+        }
+      } else if (result.depositSession && result.depositSession.userId && isAdminDbConfigured()) {
+        try {
+          await settleDirectDepositInFirestore(vt.providerReference, result.depositSession);
+        } catch (settleErr) {
+          paymentService.markWebhookUnsettled(vt.providerReference);
+          console.error(
+            'Webhook direct deposit settlement failed (will retry):',
             settleErr instanceof Error ? settleErr.message : 'settlement_error',
           );
         }
@@ -1912,6 +2756,47 @@ export function startPaymentLinkAutoSettlementWorker(): void {
                 .doc(session.providerReference)
                 .set({ status: 'FAILED', updatedAt: new Date().toISOString() }, { merge: true })
                 .catch(() => {});
+            }
+          } catch (err) {
+            if (isFirebaseCredentialError(err)) {
+              firestoreBackoffUntil = Date.now() + 5 * 60_000;
+              break;
+            }
+          }
+        }
+
+        // Also auto-settle pending direct user deposits
+        const pendingDirectDeposits = paymentService.listPendingDirectDepositSessions(45 * 60_000).slice(0, 8);
+        for (const depSess of pendingDirectDeposits) {
+          if (depSess.credited) continue;
+          try {
+            const verification = await paymentService.verify('bridgepay', depSess.providerReference);
+            if (verification.status === 'COMPLETED' && verification.verified) {
+              await settleDirectDepositInFirestore(depSess.providerReference, depSess);
+            } else if (verification.status === 'FAILED') {
+              paymentService.markDepositSessionFailed(depSess.providerReference);
+            }
+          } catch (err) {
+            if (isFirebaseCredentialError(err)) {
+              firestoreBackoffUntil = Date.now() + 5 * 60_000;
+              break;
+            }
+          }
+        }
+
+        // Also auto-settle pending user and admin payouts
+        const pendingPayouts = paymentService.listPendingPayoutSessions(90 * 60_000).slice(0, 8);
+        for (const paySess of pendingPayouts) {
+          if (paySess.settled) continue;
+          try {
+            const verification = await paymentService.verifyPayout('bridgepay', paySess.providerReference);
+            if (verification.status === 'COMPLETED' || verification.status === 'FAILED') {
+              await settlePayoutInFirestore(
+                paySess.providerReference,
+                verification.status,
+                paySess,
+                verification.failureReason,
+              );
             }
           } catch (err) {
             if (isFirebaseCredentialError(err)) {

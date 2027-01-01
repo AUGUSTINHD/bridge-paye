@@ -17,36 +17,38 @@ import { AuthPages } from './pages/public/AuthPages.tsx';
 import { PublicPaymentPage } from './pages/public/PublicPaymentPage.tsx';
 import { UserDashboardPage } from './pages/user/UserDashboardPage.tsx';
 import { WalletPage } from './pages/user/WalletPage.tsx';
-import { OperationsPages } from './pages/user/OperationsPages.tsx';
+import { DepositPage } from './pages/user/DepositPage.tsx';
+import { SendMoneyPage } from './pages/user/SendMoneyPage.tsx';
+import { WithdrawPage } from './pages/user/WithdrawPage.tsx';
+import { ReceiveMoneyPage } from './pages/user/ReceiveMoneyPage.tsx';
 import { PaymentLinksPage } from './pages/user/PaymentLinksPage.tsx';
-import { BeneficiariesPage, DebtsPage } from './pages/user/BeneficiariesAndDebtsPages.tsx';
-import {
-  KycPage,
-  NotificationsPage,
-  ProfilePage,
-  SecurityPage,
-  SupportPage,
-  TransactionsPage,
-  UserSettingsPage,
-  UserStatsPage,
-} from './pages/user/TransactionsAndAccountPages.tsx';
-import { AdminDashboardPage, AdminUsersPage } from './pages/admin/AdminDashboardAndUsers.tsx';
-import {
-  AdminDebtsPage,
-  AdminKycPage,
-  AdminPaymentLinksPage,
-  AdminTransactionsAndFinancesPage,
-} from './pages/admin/AdminFinanceAndDebts.tsx';
-import {
-  AdminAuditLogsPage,
-  AdminCorridorsPage,
-  AdminCountriesPage,
-  AdminProvidersAndWebhooksPage,
-  AdminRolesPage,
-  AdminSecurityCenterPage,
-  AdminSettingsPage,
-  AdminSupportPage,
-} from './pages/admin/AdminConfigAndSecurity.tsx';
+import { BeneficiariesPage } from './pages/user/BeneficiariesPage.tsx';
+import { DebtsPage } from './pages/user/DebtsPage.tsx';
+import { TransactionsPage } from './pages/user/TransactionsPage.tsx';
+import { UserStatsPage } from './pages/user/UserStatsPage.tsx';
+import { KycPage } from './pages/user/KycPage.tsx';
+import { NotificationsPage } from './pages/user/NotificationsPage.tsx';
+import { SupportPage } from './pages/user/SupportPage.tsx';
+import { ProfilePage } from './pages/user/ProfilePage.tsx';
+import { SecurityPage } from './pages/user/SecurityPage.tsx';
+import { UserSettingsPage } from './pages/user/UserSettingsPage.tsx';
+import { AdminDashboardPage } from './pages/admin/AdminDashboardPage.tsx';
+import { AdminUsersPage } from './pages/admin/AdminUsersPage.tsx';
+import { AdminTransactionsPage } from './pages/admin/AdminTransactionsPage.tsx';
+import { AdminFinancesPage } from './pages/admin/AdminFinancesPage.tsx';
+import { AdminCommissionsPage } from './pages/admin/AdminCommissionsPage.tsx';
+import { AdminDebtsPage } from './pages/admin/AdminDebtsPage.tsx';
+import { AdminKycPage } from './pages/admin/AdminKycPage.tsx';
+import { AdminPaymentLinksPage } from './pages/admin/AdminPaymentLinksPage.tsx';
+import { AdminCountriesPage } from './pages/admin/AdminCountriesPage.tsx';
+import { AdminCorridorsPage } from './pages/admin/AdminCorridorsPage.tsx';
+import { AdminProvidersPage } from './pages/admin/AdminProvidersPage.tsx';
+import { AdminWebhooksPage } from './pages/admin/AdminWebhooksPage.tsx';
+import { AdminSecurityCenterPage } from './pages/admin/AdminSecurityCenterPage.tsx';
+import { AdminSupportPage } from './pages/admin/AdminSupportPage.tsx';
+import { AdminRolesPage } from './pages/admin/AdminRolesPage.tsx';
+import { AdminAuditLogsPage } from './pages/admin/AdminAuditLogsPage.tsx';
+import { AdminSettingsPage } from './pages/admin/AdminSettingsPage.tsx';
 import type {
   AdminMember,
   AppNotification,
@@ -114,10 +116,12 @@ const BrigeRouter: React.FC = () => {
 
   const navigate = useCallback((nextPath: string) => {
     const cleanPath = nextPath.startsWith('/') ? nextPath : `/${nextPath}`;
-    if (window.location.pathname !== cleanPath) {
+    const pathname = cleanPath.split('?')[0] || '/';
+    const currentFull = `${window.location.pathname}${window.location.search}`;
+    if (currentFull !== cleanPath) {
       window.history.pushState({}, '', cleanPath);
     }
-    setCurrentPath(cleanPath);
+    setCurrentPath(pathname);
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
@@ -128,6 +132,10 @@ const BrigeRouter: React.FC = () => {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [currentPath]);
 
   // Public countries & corridors catalog
   useEffect(() => {
@@ -562,12 +570,14 @@ const BrigeRouter: React.FC = () => {
               profile,
               systemSettings,
               txId: tx.id,
+              providerReference: data.providerReference || tx.reference,
             });
           } else {
             await releaseFailedWithdrawal({
               profile,
               txId: tx.id,
               failureReason: String(data.failureReason || data.message || 'Retrait refusé par le prestataire.'),
+              providerReference: data.providerReference || tx.reference,
             });
           }
           await authFetch('/api/payments/payout/confirm-settlement', {
@@ -613,7 +623,7 @@ const BrigeRouter: React.FC = () => {
   if (currentPath.startsWith('/admin')) {
     if (!authReady) {
       return (
-        <div key="admin-loading" className="min-h-screen bg-slate-50 dark:bg-slate-950 night:bg-[#050A17] flex items-center justify-center text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
+        <div key="admin-loading" className="min-h-screen bg-[#F4F7FB] dark:bg-[#071121] night:bg-[#030916] flex items-center justify-center text-sm font-medium text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
           Vérification des droits d’administration BRIDGE...
         </div>
       );
@@ -631,11 +641,11 @@ const BrigeRouter: React.FC = () => {
       return (
         <PublicLayout key="public-shell" currentPath={currentPath} onNavigate={navigate}>
           <div className="max-w-lg mx-auto px-4 py-16">
-            <div className="bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] rounded-xl p-8 text-center">
-              <div className="mx-auto w-12 h-12 rounded-lg bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 flex items-center justify-center mb-4">
+            <div className="bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] rounded-[26px] p-8 text-center shadow-[0_20px_50px_rgba(6,18,36,0.08)]">
+              <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-4">
                 <ShieldAlert className="w-6 h-6" />
               </div>
-              <h1 className="font-display text-2xl font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+              <h1 className="font-display text-2xl font-bold text-[#061224] dark:text-slate-100 night:text-[#E8F0FF]">
                 Accès administrateur requis
               </h1>
               <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4] leading-relaxed">
@@ -645,7 +655,7 @@ const BrigeRouter: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => navigate('/app/dashboard')}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold bg-[#0B1F3A] dark:bg-[#1D63ED] text-white rounded-lg cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-semibold bg-[#1565FF] hover:bg-[#0D4FD6] text-white rounded-full cursor-pointer shadow-[0_8px_20px_rgba(21,101,255,0.28)]"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Espace utilisateur</span>
@@ -656,7 +666,7 @@ const BrigeRouter: React.FC = () => {
                     await logoutUser();
                     navigate('/admin/login');
                   }}
-                  className="px-4 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 night:border-[#25365C] text-slate-700 dark:text-slate-200 rounded-lg cursor-pointer"
+                  className="px-5 py-2.5 text-xs font-semibold border border-[#DCE5F4] dark:border-[#1E3354] night:border-[#1A2D50] text-[#061224] dark:text-slate-200 rounded-full hover:bg-[#F4F7FB] dark:hover:bg-[#132544] cursor-pointer"
                 >
                   Changer de compte
                 </button>
@@ -668,6 +678,62 @@ const BrigeRouter: React.FC = () => {
     }
 
     const renderAdminPage = () => {
+      if (currentPath.startsWith('/admin/users/')) {
+        const uid = currentPath.slice('/admin/users/'.length).split('/')[0];
+        if (uid) {
+          return (
+            <AdminUsersPage
+              users={adminUsers}
+              wallets={adminWallets}
+              transactions={adminTransactions}
+              debts={adminDebts}
+              paymentLinks={adminPaymentLinks}
+              systemSettings={systemSettings}
+              selectedUserId={uid}
+              onNavigate={navigate}
+            />
+          );
+        }
+      }
+
+      if (currentPath === '/admin/finances/withdraw') {
+        return (
+          <AdminFinancesPage
+            subMode="withdraw"
+            transactions={adminTransactions}
+            wallets={adminWallets}
+            ledgerEntries={adminLedger}
+            systemSettings={systemSettings}
+            onNavigate={navigate}
+          />
+        );
+      }
+
+      if (currentPath === '/admin/debts/new') {
+        return (
+          <AdminDebtsPage
+            debts={adminDebts}
+            users={adminUsers}
+            subMode="create"
+            onNavigate={navigate}
+          />
+        );
+      }
+
+      if (currentPath.startsWith('/admin/kyc/')) {
+        const kycId = currentPath.slice('/admin/kyc/'.length).split('/')[0];
+        if (kycId) {
+          return (
+            <AdminKycPage
+              submissions={adminKyc}
+              users={adminUsers}
+              selectedKycId={kycId}
+              onNavigate={navigate}
+            />
+          );
+        }
+      }
+
       switch (currentPath) {
         case '/admin':
         case '/admin/dashboard':
@@ -697,38 +763,49 @@ const BrigeRouter: React.FC = () => {
           );
         case '/admin/transactions':
           return (
-            <AdminTransactionsAndFinancesPage
-              mode="transactions"
+            <AdminTransactionsPage
               transactions={adminTransactions}
               wallets={adminWallets}
               ledgerEntries={adminLedger}
               systemSettings={systemSettings}
+              onNavigate={navigate}
             />
           );
         case '/admin/finances':
           return (
-            <AdminTransactionsAndFinancesPage
-              mode="finances"
+            <AdminFinancesPage
               transactions={adminTransactions}
               wallets={adminWallets}
               ledgerEntries={adminLedger}
               systemSettings={systemSettings}
+              onNavigate={navigate}
+            />
+          );
+        case '/admin/commissions':
+          return (
+            <AdminCommissionsPage
+              users={adminUsers}
+              wallets={adminWallets}
+              transactions={adminTransactions}
+              auditLogs={adminLogs}
+              systemSettings={systemSettings}
+              onNavigate={navigate}
             />
           );
         case '/admin/debts':
-          return <AdminDebtsPage debts={adminDebts} users={adminUsers} />;
+          return <AdminDebtsPage debts={adminDebts} users={adminUsers} onNavigate={navigate} />;
         case '/admin/kyc':
-          return <AdminKycPage submissions={adminKyc} users={adminUsers} />;
+          return <AdminKycPage submissions={adminKyc} users={adminUsers} onNavigate={navigate} />;
         case '/admin/payment-links':
           return <AdminPaymentLinksPage paymentLinks={adminPaymentLinks} />;
         case '/admin/countries':
-          return <AdminCountriesPage countries={countries} />;
+          return <AdminCountriesPage countries={countries} users={adminUsers} />;
         case '/admin/corridors':
-          return <AdminCorridorsPage corridors={corridors} />;
+          return <AdminCorridorsPage corridors={corridors} transactions={adminTransactions} />;
         case '/admin/providers':
-          return <AdminProvidersAndWebhooksPage mode="providers" />;
+          return <AdminProvidersPage />;
         case '/admin/webhooks':
-          return <AdminProvidersAndWebhooksPage mode="webhooks" />;
+          return <AdminWebhooksPage />;
         case '/admin/security':
           return <AdminSecurityCenterPage alerts={adminAlerts} />;
         case '/admin/support':
@@ -806,19 +883,21 @@ const BrigeRouter: React.FC = () => {
           onNavigate={navigate}
           unreadNotifications={unreadNotifications}
         >
-          <div className="max-w-lg mx-auto bg-white dark:bg-slate-900 night:bg-[#0B1224] border border-red-200 dark:border-red-900/60 rounded-xl p-7 text-center">
-            <ShieldAlert className="w-8 h-8 text-red-700 dark:text-red-400 mx-auto mb-3" />
-            <h1 className="font-display text-xl font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF]">
+          <div className="max-w-lg mx-auto bg-white dark:bg-[#0D1A30] night:bg-[#081226] border border-rose-200 dark:border-rose-900/60 rounded-[26px] p-7 text-center shadow-[0_20px_50px_rgba(6,18,36,0.08)]">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-4">
+              <ShieldAlert className="w-6 h-6" />
+            </div>
+            <h1 className="font-display text-xl font-bold text-[#061224] dark:text-slate-100 night:text-[#E8F0FF]">
               Compte {profile.accountStatus === 'SUSPENDED' ? 'suspendu' : 'bloqué'}
             </h1>
             <p className="mt-2 text-sm text-slate-600 dark:text-slate-300 night:text-[#B4C4E4]">
               Les opérations financières sont temporairement restreintes sur votre compte. Contactez le support BRIDGE pour régulariser votre situation.
             </p>
-            <div className="mt-5 flex justify-center gap-3">
+            <div className="mt-6 flex justify-center gap-3">
               <button
                 type="button"
                 onClick={() => navigate('/app/support')}
-                className="px-4 py-2 text-xs font-bold bg-[#0B1F3A] dark:bg-[#1D63ED] text-white rounded-lg cursor-pointer"
+                className="px-5 py-2.5 text-xs font-bold bg-[#1565FF] hover:bg-[#0D4FD6] text-white rounded-full cursor-pointer shadow-[0_8px_20px_rgba(21,101,255,0.28)]"
               >
                 Ouvrir un ticket Support
               </button>
@@ -828,7 +907,7 @@ const BrigeRouter: React.FC = () => {
                   await logoutUser();
                   navigate('/');
                 }}
-                className="px-4 py-2 text-xs font-semibold border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 rounded-lg cursor-pointer"
+                className="px-5 py-2.5 text-xs font-semibold border border-[#DCE5F4] dark:border-[#1E3354] text-[#061224] dark:text-slate-200 rounded-full hover:bg-[#F4F7FB] dark:hover:bg-[#132544] cursor-pointer"
               >
                 Déconnexion
               </button>
@@ -850,6 +929,17 @@ const BrigeRouter: React.FC = () => {
         );
       }
 
+      if (currentPath === '/app/payment-links/new') {
+        return (
+          <PaymentLinksPage
+            paymentLinks={userPaymentLinks}
+            linkPayments={userLinkPayments}
+            subMode="create"
+            onNavigate={navigate}
+          />
+        );
+      }
+
       if (currentPath.startsWith('/app/payment-links/')) {
         const linkId = currentPath.slice('/app/payment-links/'.length).split('/')[0];
         return (
@@ -857,9 +947,47 @@ const BrigeRouter: React.FC = () => {
             paymentLinks={userPaymentLinks}
             linkPayments={userLinkPayments}
             selectedLinkId={linkId}
+            subMode="detail"
             onNavigate={navigate}
           />
         );
+      }
+
+      if (currentPath === '/app/beneficiaries/new') {
+        return (
+          <BeneficiariesPage
+            beneficiaries={userBeneficiaries}
+            subMode="create"
+            onNavigate={navigate}
+          />
+        );
+      }
+
+      if (currentPath.startsWith('/app/beneficiaries/')) {
+        const benId = currentPath.slice('/app/beneficiaries/'.length).split('/')[0];
+        if (benId) {
+          return (
+            <BeneficiariesPage
+              beneficiaries={userBeneficiaries}
+              subMode="edit"
+              editBeneficiaryId={benId}
+              onNavigate={navigate}
+            />
+          );
+        }
+      }
+
+      if (currentPath.startsWith('/app/debts/')) {
+        const debtId = currentPath.slice('/app/debts/'.length).split('/')[0];
+        if (debtId) {
+          return (
+            <DebtsPage
+              debts={userDebts}
+              repayDebtId={debtId}
+              onNavigate={navigate}
+            />
+          );
+        }
       }
 
       switch (currentPath) {
@@ -877,12 +1005,20 @@ const BrigeRouter: React.FC = () => {
           );
         case '/app/wallet':
           return <WalletPage ledgerEntries={userLedger} debts={userDebts} onNavigate={navigate} />;
+        case '/app/receive':
+          return (
+            <ReceiveMoneyPage
+              transactions={userTransactions}
+              paymentLinks={userPaymentLinks}
+              onNavigate={navigate}
+            />
+          );
         case '/app/deposit':
           return (
-            <OperationsPages
-              mode="deposit"
+            <DepositPage
               beneficiaries={userBeneficiaries}
               corridors={corridors}
+              countries={countries}
               debts={userDebts}
               transactions={userTransactions}
               onNavigate={navigate}
@@ -890,10 +1026,10 @@ const BrigeRouter: React.FC = () => {
           );
         case '/app/send-money':
           return (
-            <OperationsPages
-              mode="send-money"
+            <SendMoneyPage
               beneficiaries={userBeneficiaries}
               corridors={corridors}
+              countries={countries}
               debts={userDebts}
               transactions={userTransactions}
               onNavigate={navigate}
@@ -901,10 +1037,10 @@ const BrigeRouter: React.FC = () => {
           );
         case '/app/withdraw':
           return (
-            <OperationsPages
-              mode="withdraw"
+            <WithdrawPage
               beneficiaries={userBeneficiaries}
               corridors={corridors}
+              countries={countries}
               debts={userDebts}
               transactions={userTransactions}
               onNavigate={navigate}
@@ -923,7 +1059,7 @@ const BrigeRouter: React.FC = () => {
         case '/app/beneficiaries':
           return <BeneficiariesPage beneficiaries={userBeneficiaries} onNavigate={navigate} />;
         case '/app/debts':
-          return <DebtsPage debts={userDebts} />;
+          return <DebtsPage debts={userDebts} onNavigate={navigate} />;
         case '/app/stats':
           return <UserStatsPage transactions={userTransactions} />;
         case '/app/kyc':
@@ -1003,6 +1139,29 @@ const BrigeRouter: React.FC = () => {
         return <HomePage onNavigate={navigate} />;
     }
   };
+
+  const isStandaloneHome =
+    currentPath === '/' ||
+    ![
+      '/about',
+      '/how-it-works',
+      '/countries',
+      '/pricing',
+      '/faq',
+      '/contact',
+      '/terms',
+      '/privacy',
+      '/refund-policy',
+      '/login',
+      '/register',
+      '/forgot-password',
+      '/verify-otp',
+      '/verify-email',
+    ].includes(currentPath);
+
+  if (isStandaloneHome) {
+    return <HomePage onNavigate={navigate} />;
+  }
 
   return (
     <PublicLayout key="public-shell" currentPath={currentPath} onNavigate={navigate}>

@@ -9,10 +9,12 @@ import {
   handleFirestoreError,
   OperationType,
 } from '../lib/firebase.ts';
-import { BOOTSTRAPPED_ADMIN_EMAIL, DEFAULT_COUNTRIES } from '../data/catalog.ts';
+import { BOOTSTRAPPED_ADMIN_EMAIL } from '../data/catalog.ts';
+import { getCountryByCode, normalizeInternationalPhone } from '../lib/fx.ts';
 import {
   DEFAULT_GLOBAL_WITHDRAWAL_BLOCKED_MSG,
   generatePayCode,
+  syncAuthDirectoryEntries,
   syncPublicPayProfile,
 } from '../lib/p2p.ts';
 import { notifyTelegramEvent } from '../lib/telegram.ts';
@@ -74,10 +76,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .trim()
           .split(/\s+/)
           .filter(Boolean);
-        const rawCountry = (finalOverrides?.country || 'CM').trim().slice(0, 8);
-        const countryCode = rawCountry.length >= 2 ? rawCountry : 'CM';
-        const countryObj =
-          DEFAULT_COUNTRIES.find((c) => c.code === countryCode) || DEFAULT_COUNTRIES[0];
+        const rawCountry = (finalOverrides?.country || 'CM').trim().toUpperCase().slice(0, 8);
+        const countryObj = getCountryByCode(rawCountry.length >= 2 ? rawCountry : 'CM');
+        const countryCode = countryObj.code;
 
         const safePhoto =
           user.photoURL && user.photoURL.length <= 480
@@ -91,8 +92,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           (finalOverrides?.lastName || displayParts.slice(1).join(' ') || 'BRIDGE')
             .trim()
             .slice(0, 80) || 'BRIDGE';
+        const fullName =
+          (finalOverrides?.fullName || `${firstName} ${lastName}`).replace(/\s+/g, ' ').trim().slice(0, 160);
         const email =
-          (user.email || finalOverrides?.email || 'client@brige.app').trim().slice(0, 160);
+          (user.email || finalOverrides?.email || 'client@brige.app').trim().toLowerCase().slice(0, 160);
+        const rawPhone = (finalOverrides?.phone || '').trim();
+        const normalizedPhone = rawPhone
+          ? (rawPhone.startsWith('+')
+              ? rawPhone.replace(/[^\d+]/g, '')
+              : normalizeInternationalPhone(rawPhone, countryCode)
+            ).slice(0, 32)
+          : '';
 
         let result: { profile: UserProfile; wallet: Wallet; createdUser: boolean };
         try {
@@ -108,9 +118,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 uid: user.uid,
                 firstName,
                 lastName,
+                fullName,
                 email,
-                phone: (finalOverrides?.phone || '').trim().slice(0, 32),
+                phone: normalizedPhone,
                 country: countryCode,
+                currency: countryObj.currencyCode,
                 city: (finalOverrides?.city || '').trim().slice(0, 80),
                 birthDate: (finalOverrides?.birthDate || '').trim().slice(0, 20),
                 referralCode: (finalOverrides?.referralCode || '').trim().slice(0, 32),
@@ -139,8 +151,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             let resolvedWallet: Wallet;
             if (!walletSnap.exists()) {
-              const walletCountry =
-                DEFAULT_COUNTRIES.find((c) => c.code === resolvedProfile.country) || countryObj;
+              const walletCountry = getCountryByCode(resolvedProfile.country);
               resolvedWallet = {
                 userId: user.uid,
                 primaryCurrency: walletCountry.currencyCode,
@@ -229,6 +240,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setWallet(result.wallet);
         setNeedsProfileCompletion(false);
         void syncPublicPayProfile(result.profile, result.wallet).catch(() => {});
+        void syncAuthDirectoryEntries(result.profile).catch(() => {});
+        void authFetch('/api/auth/sync-directory', {
+          method: 'POST',
+          body: JSON.stringify({
+            phone: result.profile.phone || '',
+            country: result.profile.country || 'CM',
+          }),
+        }).catch(() => {});
         return result.profile;
       })();
 
@@ -337,10 +356,28 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (snap.exists()) {
           const data = snap.data() as SystemSettings;
           setSystemSettings(data);
-          if (isAdmin && !data.adminTreasuryUid) {
+          if (isAdmin && (!data.adminTreasuryUid || data.withdrawalCommissionEnabled === undefined)) {
+            const patch: Partial<SystemSettings> = {
+              updatedAt: new Date().toISOString(),
+            };
+            if (!data.adminTreasuryUid) {
+              patch.adminTreasuryUid = firebaseUser.uid;
+            }
+            if (data.withdrawalCommissionEnabled === undefined) {
+              patch.withdrawalCommissionEnabled = true;
+              patch.globalWithdrawalFeePercent =
+                data.globalWithdrawalFeePercent === 1.5 || data.globalWithdrawalFeePercent === undefined
+                  ? 7
+                  : data.globalWithdrawalFeePercent;
+              patch.minDepositAmount = Math.max(500, data.minDepositAmount ?? 500);
+              patch.minWithdrawalAmount = Math.max(500, data.minWithdrawalAmount ?? 500);
+              patch.depositFeeEnabled = data.depositFeeEnabled ?? false;
+              patch.depositFeeMode = data.depositFeeMode ?? 'PERCENT';
+              patch.globalDepositFeeFixed = data.globalDepositFeeFixed ?? 0;
+            }
             void setDoc(
               doc(db, 'system_settings', 'global'),
-              { ...data, adminTreasuryUid: firebaseUser.uid, updatedAt: new Date().toISOString() },
+              { ...data, ...patch },
               { merge: true },
             ).catch(() => {});
           }
@@ -355,10 +392,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               autoApproveLowRiskWithdrawalLimit: 500000,
               withdrawalsGloballyBlocked: false,
               globalWithdrawalBlockedMessage: DEFAULT_GLOBAL_WITHDRAWAL_BLOCKED_MSG,
+              minDepositAmount: 500,
+              minWithdrawalAmount: 500,
+              withdrawalCommissionEnabled: true,
+              depositFeeEnabled: false,
+              depositFeeMode: 'PERCENT',
+              globalDepositFeeFixed: 0,
               depositProviderFeePercent: 5,
-              globalDepositFeePercent: 5,
+              globalDepositFeePercent: 0,
               globalTransferFeePercent: 1.2,
-              globalWithdrawalFeePercent: 1.5,
+              globalWithdrawalFeePercent: 7,
               globalPaymentLinkFeePercent: 1.5,
               adminTreasuryUid: firebaseUser.uid,
               updatedAt: new Date().toISOString(),
@@ -379,10 +422,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [authReady, firebaseUser?.uid, isAdmin]);
 
-  // Keep public pay profile directory synced whenever signed-in user profile or wallet currency changes
+  // Keep public pay profile & auth directory synced whenever signed-in user profile or wallet currency changes
   useEffect(() => {
     if (!authReady || !firebaseUser?.uid || !profile?.uid) return;
     void syncPublicPayProfile(profile, wallet).catch(() => {});
+    void syncAuthDirectoryEntries(profile).catch(() => {});
+    void authFetch('/api/auth/sync-directory', {
+      method: 'POST',
+      body: JSON.stringify({
+        phone: profile.phone || '',
+        country: profile.country || 'CM',
+      }),
+    }).catch(() => {});
   }, [
     authReady,
     firebaseUser?.uid,

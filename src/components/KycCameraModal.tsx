@@ -83,15 +83,15 @@ export const KycCameraModal: React.FC<KycCameraModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4">
-      <div className="w-full max-w-lg bg-white dark:bg-slate-900 night:bg-[#0B1224] rounded-2xl border border-slate-200 dark:border-slate-800 night:border-[#1E2E4F] shadow-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 night:border-[#1E2E4F] flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-[#1D63ED] dark:text-blue-400 flex items-center justify-center">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#061224]/75 backdrop-blur-sm p-4">
+      <div className="w-full max-w-lg bg-white dark:bg-[#0D1A30] night:bg-[#081226] rounded-[26px] border border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] shadow-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#E2E9F5] dark:border-[#1B2F52] night:border-[#152647] flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-[#EEF4FF] dark:bg-[#1565FF]/15 text-[#1565FF] dark:text-sky-400 flex items-center justify-center">
               <Camera className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="font-display font-bold text-[#0B1F3A] dark:text-slate-100 night:text-[#E6EEFF] text-sm">
+              <h3 className="font-display font-bold text-[#061224] dark:text-slate-100 night:text-[#E8F0FF] text-sm">
                 {title}
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 night:text-[#8DA2CB]">
@@ -102,20 +102,20 @@ export const KycCameraModal: React.FC<KycCameraModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+            className="p-1.5 rounded-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-[#F4F7FB] dark:hover:bg-[#132544] cursor-pointer transition-colors"
             aria-label="Fermer la caméra"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-6 space-y-4">
           {error ? (
-            <div className="p-4 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-900 dark:text-amber-200">
+            <div className="p-4 rounded-[16px] bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-xs text-amber-900 dark:text-amber-200">
               {error}
             </div>
           ) : (
-            <div className="relative rounded-xl overflow-hidden bg-slate-950 aspect-video flex items-center justify-center">
+            <div className="relative rounded-[18px] overflow-hidden bg-[#061224] aspect-video flex items-center justify-center">
               <video
                 ref={videoRef}
                 playsInline
@@ -124,16 +124,16 @@ export const KycCameraModal: React.FC<KycCameraModalProps> = ({
                 className={`w-full h-full object-cover ${facingMode === 'user' ? 'scale-x-[-1]' : ''}`}
               />
               {!ready && (
-                <span className="absolute text-xs text-slate-300">Initialisation caméra...</span>
+                <span className="absolute text-xs text-blue-100/80">Initialisation caméra...</span>
               )}
             </div>
           )}
 
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 text-xs font-semibold border border-slate-200 dark:border-slate-700 night:border-[#25365C] rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 night:hover:bg-[#101A33] cursor-pointer"
+              className="px-4 py-2.5 text-xs font-semibold border border-[#DCE5F4] dark:border-[#1E3354] rounded-full text-[#061224] dark:text-slate-200 hover:bg-[#F4F7FB] dark:hover:bg-[#132544] cursor-pointer"
             >
               Annuler
             </button>
@@ -142,7 +142,7 @@ export const KycCameraModal: React.FC<KycCameraModalProps> = ({
                 type="button"
                 disabled={!ready}
                 onClick={handleSnap}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-[#1D63ED] text-white rounded-xl hover:bg-[#0B1F3A] dark:hover:bg-blue-500 disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 text-xs font-bold bg-[#1565FF] text-white rounded-full hover:bg-[#0D4FD6] disabled:opacity-50 cursor-pointer shadow-[0_8px_20px_rgba(21,101,255,0.28)]"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
                 <span>Capturer la photo</span>
